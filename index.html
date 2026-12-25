@@ -3,48 +3,131 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
 <title>Now Playing</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;color:#ddd;font-family:system-ui,sans-serif;overflow:hidden}
-  .view{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;box-sizing:border-box;transition:transform 2s}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;user-select:none;
+    font-family:-apple-system,"SF Pro Display",Inter,Roboto,system-ui,sans-serif}
   [hidden]{display:none!important}
-  #art{width:min(92vw,70vh);aspect-ratio:1;object-fit:cover;border-radius:12px}
-  #title{font-size:22px;font-weight:600}
-  #artist{font-size:16px;color:#888}
-  #time{font-size:22vmin;font-weight:200;color:#777}
-  #date{font-size:4.5vmin;color:#555}
-  #setup input,#setup button{font-size:16px;padding:12px;width:min(85vw,340px);box-sizing:border-box;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
-  #msg{font-size:14px;color:#c77;max-width:340px;overflow-wrap:anywhere}
+
+  /* backgrounds */
+  #bg{position:fixed;inset:-80px;background:center/cover no-repeat;filter:blur(50px) saturate(1.6) brightness(.45);transition:opacity 1s;opacity:0}
+  .blob{position:fixed;width:90vmax;height:90vmax;border-radius:50%;opacity:.55;will-change:transform;transition:opacity 1s}
+  .b1{background:radial-gradient(circle,#4338ca 0,transparent 65%);top:-45vmax;left:-25vmax;animation:float 38s ease-in-out infinite alternate}
+  .b2{background:radial-gradient(circle,#0e7490 0,transparent 65%);bottom:-55vmax;right:-20vmax;animation:float 47s ease-in-out infinite alternate-reverse}
+  .b3{background:radial-gradient(circle,#86198f 0,transparent 65%);top:-10vmax;right:-40vmax;animation:float 55s ease-in-out infinite alternate}
+  @keyframes float{to{transform:translate(18vmax,12vmax) scale(1.15)}}
+  body.music .blob{opacity:0}
+  body.music #bg{opacity:1}
+
+  .glass{background:linear-gradient(135deg,rgba(255,255,255,.13),rgba(255,255,255,.04));
+    border:1px solid rgba(255,255,255,.14);border-radius:6vmin;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2vmin 8vmin rgba(0,0,0,.35);
+    -webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5)}
+  .view{position:fixed;inset:0;display:flex;padding:7vmin 8vmin;gap:5vmin;transition:transform 2s}
+
+  /* player */
+  #playing{align-items:center}
+  #art{height:76vh;width:76vh;max-width:42vw;max-height:42vw;object-fit:cover;border-radius:5vmin;box-shadow:0 3vmin 9vmin rgba(0,0,0,.6);flex:none}
+  #panel{flex:1;min-width:0;height:76vh;padding:6vmin 7vmin;display:flex;flex-direction:column;justify-content:space-between}
+  #title{font-size:7.5vmin;font-weight:700;line-height:1.2;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #artist{margin-top:2.5vmin;font-size:4.8vmin;color:rgba(255,255,255,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #track{height:1.4vmin;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden}
+  #fill{height:100%;width:0;background:rgba(255,255,255,.85);border-radius:9px}
+  .times{display:flex;justify-content:space-between;margin-top:2vmin;font-size:3.4vmin;color:rgba(255,255,255,.5);font-variant-numeric:tabular-nums}
+  #controls{display:flex;justify-content:center;align-items:center;gap:9vmin}
+  #controls button{border:0;background:none;color:#fff;padding:0;width:15vmin;height:15vmin;border-radius:50%;display:grid;place-items:center;transition:transform .15s,background .15s}
+  #controls button:active{transform:scale(.88);background:rgba(255,255,255,.2)}
+  #controls #toggle{width:19vmin;height:19vmin;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2)}
+  #controls svg{width:55%;height:55%;fill:currentColor}
+
+  /* clock */
+  #clock{align-items:stretch}
+  #main{flex:1.6;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:6vmin 8vmin}
+  #greet{font-size:5vmin;color:rgba(255,255,255,.55)}
+  #time{display:flex;align-items:baseline;gap:2vmin;margin:2vmin 0;font-variant-numeric:tabular-nums}
+  #hm{font-size:min(32vmin,17vw);font-weight:200;line-height:1.05;letter-spacing:-.03em;color:rgba(255,255,255,.88)}
+  #ampm{font-size:6vmin;font-weight:500;color:rgba(255,255,255,.5)}
+  #date{font-size:5.5vmin;font-weight:500;color:rgba(255,255,255,.75)}
+  #side{flex:1;min-width:0;display:flex;flex-direction:column;gap:4vmin}
+  .card{flex:1;min-height:0;padding:3vmin 5vmin;display:flex;flex-direction:column;justify-content:center;gap:1vmin;border-radius:5vmin}
+  .label{font-size:3vmin;color:rgba(255,255,255,.45);text-transform:uppercase;letter-spacing:.1em}
+  .value{font-size:5.5vmin;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sub{font-size:3.5vmin;color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* setup and messages */
+  #setup{flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
+  #setup input,#setup button{font:inherit;font-size:16px;padding:14px 18px;width:min(80vw,400px);border-radius:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff}
+  .hint{font-size:13px;color:#aaa;max-width:420px;text-align:center;overflow-wrap:anywhere}
+  #toast{position:fixed;left:50%;bottom:2vmin;transform:translateX(-50%);padding:2vmin 4vmin;font-size:3.5vmin;border-radius:99px;max-width:90vw}
 </style>
 </head>
 <body>
+<div id="bg"></div>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
 <div class="view" id="setup" hidden>
   <input id="cid" placeholder="Spotify Client ID" autocomplete="off">
   <button id="connect">Connect Spotify</button>
-  <div style="font-size:13px;color:#888;max-width:340px;overflow-wrap:anywhere">Redirect URI to add in your Spotify app:<br><b id="uri"></b></div>
-  <div id="msg"></div>
+  <div class="hint">Redirect URI in your Spotify app:<br><b id="uri"></b></div>
 </div>
+
 <div class="view" id="playing" hidden>
   <img id="art" alt="">
-  <div id="title"></div>
-  <div id="artist"></div>
+  <div id="panel" class="glass">
+    <div><div id="title"></div><div id="artist"></div></div>
+    <div>
+      <div id="track"><div id="fill"></div></div>
+      <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    </div>
+    <div id="controls">
+      <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></svg></button>
+      <button id="toggle" aria-label="Play or pause"></button>
+      <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM4 5l10.500 7L4 19z"/></svg></button>
+    </div>
+  </div>
 </div>
+
 <div class="view" id="clock" hidden>
-  <div id="time"></div>
-  <div id="date"></div>
+  <div id="main" class="glass">
+    <div id="greet"></div>
+    <div id="time"><span id="hm"></span><span id="ampm"></span></div>
+    <div id="date"></div>
+  </div>
+  <div id="side">
+    <div class="card glass" id="weather" hidden><div class="label">Weather</div><div class="value" id="temp"></div><div class="sub" id="sky"></div></div>
+    <div class="card glass" id="battery" hidden><div class="label">Battery</div><div class="value" id="level"></div><div class="sub" id="power"></div></div>
+    <div class="card glass" id="last"><div class="label">Last played</div><div class="value" id="lastTitle">Nothing yet</div><div class="sub" id="lastArtist"></div></div>
+  </div>
 </div>
+
+<div id="toast" class="glass" hidden></div>
 
 <script>
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-let idleSince = 0;
+const SCOPE = 'user-read-currently-playing user-modify-playback-state';
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+const PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+const state = { playing: false, progress: 0, duration: 0, at: 0, pausedAt: 0 };
+let timer, toastTimer, polling = false;
 
 function show(name) {
   for (const v of ['setup', 'playing', 'clock']) $(v).hidden = v !== name;
+  document.body.classList.toggle('music', name === 'playing');
+}
+
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').hidden = true, 5000);
 }
 
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const connected = () => localStorage.refresh && localStorage.scope === SCOPE;
 
 async function connect() {
   const id = $('cid').value.trim();
@@ -54,17 +137,13 @@ async function connect() {
   localStorage.verifier = verifier;
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
-    client_id: id, response_type: 'code', redirect_uri: REDIRECT,
-    scope: 'user-read-currently-playing',
+    client_id: id, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPE,
     code_challenge_method: 'S256', code_challenge: b64(new Uint8Array(hash))
   });
 }
 
 async function getToken(params) {
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    body: new URLSearchParams({ client_id: localStorage.cid, ...params })
-  });
+  const res = await fetch(TOKEN_URL, { method: 'POST', body: new URLSearchParams({ client_id: localStorage.cid, ...params }) });
   const data = await res.json();
   if (!res.ok) {
     if (data.error === 'invalid_grant') localStorage.removeItem('refresh');
@@ -75,62 +154,157 @@ async function getToken(params) {
   if (data.refresh_token) localStorage.refresh = data.refresh_token;
 }
 
+async function api(path, method = 'GET') {
+  if (Date.now() > Number(localStorage.expires || 0)) {
+    await getToken({ grant_type: 'refresh_token', refresh_token: localStorage.refresh });
+  }
+  const res = await fetch('https://api.spotify.com/v1/me/player/' + path, {
+    method, headers: { Authorization: 'Bearer ' + localStorage.access }
+  });
+  if (res.status === 401) localStorage.expires = 0;
+  return res;
+}
+
+const mmss = ms => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+
+function progress() {
+  const p = Math.min(state.duration, state.progress + (state.playing ? Date.now() - state.at : 0));
+  $('fill').style.width = state.duration ? (p / state.duration * 100) + '%' : '0';
+  $('pos').textContent = mmss(p);
+  $('dur').textContent = mmss(state.duration);
+}
+
+function setPlaying(on) {
+  state.playing = on;
+  $('toggle').innerHTML = on ? PAUSE : PLAY;
+}
+
+// paused music stays on screen for 2 minutes, then the clock takes over
 function idle() {
-  if (!idleSince) idleSince = Date.now();
-  // short grace period so pauses and track changes don't flicker
-  if (Date.now() - idleSince > 15000 || $('playing').hidden) show('clock');
+  if (state.playing) setPlaying(false);
+  if (!state.pausedAt) state.pausedAt = Date.now();
+  if ($('playing').hidden || Date.now() - state.pausedAt > 120000) show('clock');
+}
+
+function render(data) {
+  const item = data.item;
+  const images = item.album?.images || item.images || [];
+  const artist = item.artists?.map(a => a.name).join(', ') || item.show?.name || '';
+  if (images[0] && $('art').getAttribute('src') !== images[0].url) {
+    $('art').src = images[0].url;
+    $('bg').style.backgroundImage = `url("${images[0].url}")`;
+  }
+  $('title').textContent = item.name;
+  $('artist').textContent = artist;
+  Object.assign(state, { progress: data.progress_ms || 0, duration: item.duration_ms || 0, at: Date.now() });
+  setPlaying(data.is_playing);
+  progress();
+  localStorage.last = JSON.stringify([item.name, artist]);
+  showLast();
 }
 
 async function poll() {
-  let wait = 4000;
+  if (polling) return;
+  polling = true;
+  clearTimeout(timer);
+  let wait = 3000;
   try {
-    if (!localStorage.refresh) { show('setup'); return; }
-    if (Date.now() > Number(localStorage.expires || 0)) {
-      await getToken({ grant_type: 'refresh_token', refresh_token: localStorage.refresh });
-    }
-    const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode', {
-      headers: { Authorization: 'Bearer ' + localStorage.access }
-    });
+    if (!connected()) { show('setup'); polling = false; return; }
+    const res = await api('currently-playing?additional_types=episode');
     if (res.status === 429) {
       wait = (Number(res.headers.get('Retry-After')) || 30) * 1000;
-    } else if (res.status === 401) {
-      localStorage.expires = 0;
     } else if (res.status === 204) {
       idle();
     } else if (res.ok) {
       const data = await res.json();
-      const item = data.item;
-      if (!data.is_playing || !item) {
-        idle();
-      } else {
-        idleSince = 0;
-        const images = item.album?.images || item.images || [];
-        if (images[0] && $('art').src !== images[0].url) $('art').src = images[0].url;
-        $('title').textContent = item.name;
-        $('artist').textContent = item.artists?.map(a => a.name).join(', ') || item.show?.name || '';
-        show('playing');
-      }
-    } else {
-      throw new Error('Spotify returned ' + res.status + ': ' + (await res.text()));
+      if (!data.item) idle();
+      else if (data.is_playing) { state.pausedAt = 0; render(data); show('playing'); }
+      else { if (!$('playing').hidden) render(data); idle(); }
+    } else if (res.status !== 401) {
+      throw new Error('Spotify returned error ' + res.status);
     }
   } catch (e) {
-    $('msg').textContent = e.message;
+    toast(e.message);
     wait = 10000;
-    if (!localStorage.refresh) { show('setup'); return; }
+    if (!connected()) { show('setup'); polling = false; return; }
     idle();
   }
-  setTimeout(poll, wait);
+  polling = false;
+  timer = setTimeout(poll, wait);
+}
+
+async function command(path, method) {
+  try {
+    const res = await api(path, method);
+    if (res.status === 404) toast('No active Spotify device. Press play on the laptop once.');
+    else if (!res.ok) toast('Spotify refused that (error ' + res.status + ')');
+  } catch (e) {
+    toast(e.message);
+  }
+  clearTimeout(timer);
+  timer = setTimeout(poll, 700);
+}
+
+function toggle() {
+  const on = !state.playing;
+  state.progress += state.playing ? Date.now() - state.at : 0;
+  state.at = Date.now();
+  state.pausedAt = on ? 0 : Date.now();
+  setPlaying(on);
+  command(on ? 'play' : 'pause', 'PUT');
 }
 
 function tick() {
   const now = new Date();
-  $('time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-  $('date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  const h = now.getHours();
+  $('hm').textContent = (h % 12 || 12) + ':' + String(now.getMinutes()).padStart(2, '0');
+  $('ampm').textContent = h < 12 ? 'AM' : 'PM';
+  $('date').textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('greet').textContent = h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 22 ? 'Good evening' : 'Good night';
+  if (!$('playing').hidden) progress();
+}
+
+function showLast() {
+  try {
+    const [title, artist] = JSON.parse(localStorage.last);
+    $('lastTitle').textContent = title;
+    $('lastArtist').textContent = artist;
+  } catch (e) {}
+}
+
+const sky = c => c === 0 ? 'Clear' : c <= 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c <= 48 ? 'Fog' : c <= 67 ? 'Rain' : c <= 77 ? 'Snow' : c <= 82 ? 'Showers' : c <= 86 ? 'Snow showers' : 'Thunderstorm';
+
+function weather() {
+  navigator.geolocation?.getCurrentPosition(async ({ coords }) => {
+    try {
+      const res = await fetch('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
+        latitude: coords.latitude.toFixed(2), longitude: coords.longitude.toFixed(2),
+        current: 'temperature_2m,weather_code', daily: 'temperature_2m_max,temperature_2m_min', timezone: 'auto'
+      }));
+      const d = await res.json();
+      $('temp').textContent = Math.round(d.current.temperature_2m) + '°C';
+      $('sky').textContent = `${sky(d.current.weather_code)} · H ${Math.round(d.daily.temperature_2m_max[0])}° L ${Math.round(d.daily.temperature_2m_min[0])}°`;
+      $('weather').hidden = false;
+    } catch (e) {}
+  }, () => {});
+}
+
+async function battery() {
+  if (!navigator.getBattery) return;
+  const b = await navigator.getBattery();
+  const update = () => {
+    $('level').textContent = Math.round(b.level * 100) + '%';
+    $('power').textContent = b.charging ? 'Charging' : 'On battery';
+    $('battery').hidden = false;
+  };
+  b.addEventListener('levelchange', update);
+  b.addEventListener('chargingchange', update);
+  update();
 }
 
 // shift everything slightly to reduce OLED burn-in
 function drift() {
-  const r = () => Math.round(Math.random() * 30 - 15) + 'px';
+  const r = () => Math.round(Math.random() * 16 - 8) + 'px';
   for (const v of ['playing', 'clock']) $(v).style.transform = `translate(${r()},${r()})`;
 }
 
@@ -138,26 +312,37 @@ async function keepAwake() {
   try { await navigator.wakeLock?.request('screen'); } catch (e) {}
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
-document.addEventListener('click', e => {
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); poll(); } });
+document.addEventListener('click', async e => {
   keepAwake();
-  if (e.target.closest('#setup')) return;
-  document.documentElement.requestFullscreen?.().catch(() => {});
+  if (e.target.closest('button, input, #setup') || document.fullscreenElement) return;
+  try {
+    await document.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape');
+  } catch (err) {}
 });
 
 (async () => {
   $('uri').textContent = REDIRECT;
   $('cid').value = localStorage.cid || '';
   $('connect').onclick = connect;
+  $('toggle').onclick = toggle;
+  $('prev').onclick = () => command('previous', 'POST');
+  $('next').onclick = () => command('next', 'POST');
+  setPlaying(false);
+  showLast();
   tick(); setInterval(tick, 1000);
   drift(); setInterval(drift, 60000);
+  weather(); setInterval(weather, 30 * 60000);
+  battery();
   keepAwake();
   const query = new URLSearchParams(location.search);
   if (query.has('code')) {
     try {
       await getToken({ grant_type: 'authorization_code', code: query.get('code'), redirect_uri: REDIRECT, code_verifier: localStorage.verifier });
+      localStorage.scope = SCOPE;
     } catch (e) {
-      $('msg').textContent = e.message;
+      toast(e.message);
     }
     history.replaceState(null, '', REDIRECT);
   }
