@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Now Playing</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#ddd;font-family:system-ui,sans-serif;overflow:hidden}
+  .view{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;box-sizing:border-box;transition:transform 2s}
+  [hidden]{display:none!important}
+  #art{width:min(92vw,70vh);aspect-ratio:1;object-fit:cover;border-radius:12px}
+  #title{font-size:22px;font-weight:600}
+  #artist{font-size:16px;color:#888}
+  #time{font-size:22vmin;font-weight:200;color:#777}
+  #date{font-size:4.5vmin;color:#555}
+  #setup input,#setup button{font-size:16px;padding:12px;width:min(85vw,340px);box-sizing:border-box;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
+  #msg{font-size:14px;color:#c77;max-width:340px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div class="view" id="setup" hidden>
+  <input id="cid" placeholder="Spotify Client ID" autocomplete="off">
+  <button id="connect">Connect Spotify</button>
+  <div style="font-size:13px;color:#888;max-width:340px;overflow-wrap:anywhere">Redirect URI to add in your Spotify app:<br><b id="uri"></b></div>
+  <div id="msg"></div>
+</div>
+<div class="view" id="playing" hidden>
+  <img id="art" alt="">
+  <div id="title"></div>
+  <div id="artist"></div>
+</div>
+<div class="view" id="clock" hidden>
+  <div id="time"></div>
+  <div id="date"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const REDIRECT = location.origin + location.pathname;
+const TOKEN_URL = 'https://accounts.spotify.com/api/token';
+let idleSince = 0;
+
+function show(name) {
+  for (const v of ['setup', 'playing', 'clock']) $(v).hidden = v !== name;
+}
+
+const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+async function connect() {
+  const id = $('cid').value.trim();
+  if (!id) return;
+  localStorage.cid = id;
+  const verifier = b64(crypto.getRandomValues(new Uint8Array(64)));
+  localStorage.verifier = verifier;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
+    client_id: id, response_type: 'code', redirect_uri: REDIRECT,
+    scope: 'user-read-currently-playing',
+    code_challenge_method: 'S256', code_challenge: b64(new Uint8Array(hash))
+  });
+}
+
+async function getToken(params) {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    body: new URLSearchParams({ client_id: localStorage.cid, ...params })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    if (data.error === 'invalid_grant') localStorage.removeItem('refresh');
+    throw new Error(data.error_description || data.error);
+  }
+  localStorage.access = data.access_token;
+  localStorage.expires = Date.now() + (data.expires_in - 60) * 1000;
+  if (data.refresh_token) localStorage.refresh = data.refresh_token;
+}
+
+function idle() {
+  if (!idleSince) idleSince = Date.now();
+  // short grace period so pauses and track changes don't flicker
+  if (Date.now() - idleSince > 15000 || $('playing').hidden) show('clock');
+}
+
+async function poll() {
+  let wait = 4000;
+  try {
+    if (!localStorage.refresh) { show('setup'); return; }
+    if (Date.now() > Number(localStorage.expires || 0)) {
+      await getToken({ grant_type: 'refresh_token', refresh_token: localStorage.refresh });
+    }
+    const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode', {
+      headers: { Authorization: 'Bearer ' + localStorage.access }
+    });
+    if (res.status === 429) {
+      wait = (Number(res.headers.get('Retry-After')) || 30) * 1000;
+    } else if (res.status === 401) {
+      localStorage.expires = 0;
+    } else if (res.status === 204) {
+      idle();
+    } else if (res.ok) {
+      const data = await res.json();
+      const item = data.item;
+      if (!data.is_playing || !item) {
+        idle();
+      } else {
+        idleSince = 0;
+        const images = item.album?.images || item.images || [];
+        if (images[0] && $('art').src !== images[0].url) $('art').src = images[0].url;
+        $('title').textContent = item.name;
+        $('artist').textContent = item.artists?.map(a => a.name).join(', ') || item.show?.name || '';
+        show('playing');
+      }
+    } else {
+      throw new Error('Spotify returned ' + res.status + ': ' + (await res.text()));
+    }
+  } catch (e) {
+    $('msg').textContent = e.message;
+    wait = 10000;
+    if (!localStorage.refresh) { show('setup'); return; }
+    idle();
+  }
+  setTimeout(poll, wait);
+}
+
+function tick() {
+  const now = new Date();
+  $('time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+// shift everything slightly to reduce OLED burn-in
+function drift() {
+  const r = () => Math.round(Math.random() * 30 - 15) + 'px';
+  for (const v of ['playing', 'clock']) $(v).style.transform = `translate(${r()},${r()})`;
+}
+
+async function keepAwake() {
+  try { await navigator.wakeLock?.request('screen'); } catch (e) {}
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+document.addEventListener('click', e => {
+  keepAwake();
+  if (e.target.closest('#setup')) return;
+  document.documentElement.requestFullscreen?.().catch(() => {});
+});
+
+(async () => {
+  $('uri').textContent = REDIRECT;
+  $('cid').value = localStorage.cid || '';
+  $('connect').onclick = connect;
+  tick(); setInterval(tick, 1000);
+  drift(); setInterval(drift, 60000);
+  keepAwake();
+  const query = new URLSearchParams(location.search);
+  if (query.has('code')) {
+    try {
+      await getToken({ grant_type: 'authorization_code', code: query.get('code'), redirect_uri: REDIRECT, code_verifier: localStorage.verifier });
+    } catch (e) {
+      $('msg').textContent = e.message;
+    }
+    history.replaceState(null, '', REDIRECT);
+  }
+  poll();
+})();
+</script>
+</body>
+</html>
