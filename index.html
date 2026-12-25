@@ -12,14 +12,16 @@
   [hidden]{display:none!important}
 
   /* backgrounds */
-  #bg{position:fixed;inset:-80px;background:center/cover no-repeat;filter:blur(50px) saturate(1.6) brightness(.45);transition:opacity 1s;opacity:0}
+  .bg{position:fixed;inset:-80px;background:center/cover no-repeat;filter:blur(50px) saturate(1.6) brightness(.45);transition:opacity 1s;opacity:0}
   .blob{position:fixed;width:90vmax;height:90vmax;border-radius:50%;opacity:.55;will-change:transform;transition:opacity 1s}
-  .b1{background:radial-gradient(circle,#4338ca 0,transparent 65%);top:-45vmax;left:-25vmax;animation:float 38s ease-in-out infinite alternate}
-  .b2{background:radial-gradient(circle,#0e7490 0,transparent 65%);bottom:-55vmax;right:-20vmax;animation:float 47s ease-in-out infinite alternate-reverse}
-  .b3{background:radial-gradient(circle,#86198f 0,transparent 65%);top:-10vmax;right:-40vmax;animation:float 55s ease-in-out infinite alternate}
-  @keyframes float{to{transform:translate(18vmax,12vmax) scale(1.15)}}
+  .b1{background:radial-gradient(circle,#4338ca 0,transparent 65%);top:-45vmax;left:-25vmax;animation:f1 17s ease-in-out infinite alternate}
+  .b2{background:radial-gradient(circle,#0e7490 0,transparent 65%);bottom:-55vmax;right:-20vmax;animation:f2 19s ease-in-out infinite alternate}
+  .b3{background:radial-gradient(circle,#86198f 0,transparent 65%);top:-10vmax;right:-40vmax;animation:f3 15s ease-in-out infinite alternate}
+  @keyframes f1{50%{transform:translate(45vw,30vh) scale(1.1)}100%{transform:translate(60vw,5vh)}}
+  @keyframes f2{50%{transform:translate(-50vw,-25vh) scale(1.15)}100%{transform:translate(-55vw,5vh)}}
+  @keyframes f3{50%{transform:translate(-55vw,30vh)}100%{transform:translate(-25vw,-15vh) scale(1.15)}}
   body.music .blob{opacity:0}
-  body.music #bg{opacity:1}
+  body.music .bg{opacity:1}
 
   .glass{background:linear-gradient(135deg,rgba(255,255,255,.13),rgba(255,255,255,.04));
     border:1px solid rgba(255,255,255,.14);border-radius:6vmin;
@@ -56,6 +58,12 @@
   .value{font-size:5.5vmin;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .sub{font-size:3.5vmin;color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+  /* visualizer */
+  body{touch-action:none}
+  #viz{padding:0}
+  #wave{width:100%;height:100%;display:block}
+  .ghost{position:fixed;pointer-events:none;margin:0}
+
   /* setup and messages */
   #setup{flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
   #setup input,#setup button{font:inherit;font-size:16px;padding:14px 18px;width:min(80vw,400px);border-radius:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff}
@@ -64,7 +72,7 @@
 </style>
 </head>
 <body>
-<div id="bg"></div>
+<div id="bg" class="bg"></div>
 <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
 
 <div class="view" id="setup" hidden>
@@ -88,6 +96,8 @@
     </div>
   </div>
 </div>
+
+<div class="view" id="viz" hidden><canvas id="wave"></canvas></div>
 
 <div class="view" id="clock" hidden>
   <div id="main" class="glass">
@@ -113,9 +123,16 @@ const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
 const state = { playing: false, progress: 0, duration: 0, at: 0, pausedAt: 0 };
 let timer, toastTimer, polling = false;
+let page = '', vizOpen = false, direction = 1, trackKey = '', change = 0;
 
 function show(name) {
-  for (const v of ['setup', 'playing', 'clock']) $(v).hidden = v !== name;
+  page = name;
+  if (name !== 'playing') vizOpen = false;
+  $('setup').hidden = name !== 'setup';
+  $('clock').hidden = name !== 'clock';
+  $('playing').hidden = name !== 'playing' || vizOpen;
+  $('viz').hidden = name !== 'playing' || !vizOpen;
+  if (!$('viz').hidden) startViz();
   document.body.classList.toggle('music', name === 'playing');
 }
 
@@ -183,19 +200,20 @@ function setPlaying(on) {
 function idle() {
   if (state.playing) setPlaying(false);
   if (!state.pausedAt) state.pausedAt = Date.now();
-  if ($('playing').hidden || Date.now() - state.pausedAt > 120000) show('clock');
+  if (page !== 'playing' || Date.now() - state.pausedAt > 120000) show('clock');
 }
 
 function render(data) {
   const item = data.item;
   const images = item.album?.images || item.images || [];
   const artist = item.artists?.map(a => a.name).join(', ') || item.show?.name || '';
-  if (images[0] && $('art').getAttribute('src') !== images[0].url) {
-    $('art').src = images[0].url;
-    $('bg').style.backgroundImage = `url("${images[0].url}")`;
+  const url = images[0]?.url || '';
+  const key = item.uri || item.name + artist;
+  if (key !== trackKey) {
+    const first = !trackKey;
+    trackKey = key;
+    changeSong(url, item.name, artist, first);
   }
-  $('title').textContent = item.name;
-  $('artist').textContent = artist;
   Object.assign(state, { progress: data.progress_ms || 0, duration: item.duration_ms || 0, at: Date.now() });
   setPlaying(data.is_playing);
   progress();
@@ -219,7 +237,7 @@ async function poll() {
       const data = await res.json();
       if (!data.item) idle();
       else if (data.is_playing) { state.pausedAt = 0; render(data); show('playing'); }
-      else { if (!$('playing').hidden) render(data); idle(); }
+      else { if (page === 'playing') render(data); idle(); }
     } else if (res.status !== 401) {
       throw new Error('Spotify returned error ' + res.status);
     }
@@ -232,6 +250,176 @@ async function poll() {
   polling = false;
   timer = setTimeout(poll, wait);
 }
+
+function setSong(url, title, artist) {
+  if (url) {
+    $('art').src = url;
+    $('bg').style.backgroundImage = `url("${url}")`;
+  }
+  $('title').textContent = title;
+  $('artist').textContent = artist;
+}
+
+// old cover melts away, new one drifts in from the direction of the skip
+async function changeSong(url, title, artist, first) {
+  const id = ++change, dir = direction;
+  direction = 1;
+  if (url) {
+    loadCover(url, id);
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch (e) {}
+    if (id !== change) return;
+  }
+  document.querySelectorAll('.ghost').forEach(g => g.remove());
+  if (first || $('playing').hidden) return setSong(url, title, artist);
+
+  const box = $('art').getBoundingClientRect();
+  const old = $('art').cloneNode();
+  old.removeAttribute('id');
+  old.className = 'ghost';
+  Object.assign(old.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px', borderRadius: '5vmin', objectFit: 'cover' });
+  document.body.appendChild(old);
+  const oldBg = $('bg').cloneNode();
+  oldBg.removeAttribute('id');
+  oldBg.classList.add('ghost');
+  oldBg.style.opacity = 1;
+  $('bg').after(oldBg);
+
+  setSong(url, $('title').textContent, $('artist').textContent);
+  old.animate([{ opacity: 1, filter: 'blur(0px)', transform: 'none' }, { opacity: 0, filter: 'blur(18px)', transform: `translateX(${-dir * 30}px) scale(.82)` }],
+    { duration: 520, easing: 'ease-in', fill: 'forwards' }).onfinish = () => old.remove();
+  oldBg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, fill: 'forwards' }).onfinish = () => oldBg.remove();
+  $('art').animate([{ opacity: 0, filter: 'blur(14px)', transform: `translateX(${dir * 70}px) scale(1.06)` }, { opacity: 1, filter: 'blur(0px)', transform: 'none' }],
+    { duration: 560, delay: 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+  for (const el of [$('title'), $('artist')]) {
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-dir * 16}px)`, offset: .35 },
+      { opacity: 0, transform: `translateX(${dir * 24}px)`, offset: .4 }, { opacity: 1, transform: 'none' }], { duration: 650 });
+  }
+  setTimeout(() => {
+    if (id !== change) return;
+    $('title').textContent = title;
+    $('artist').textContent = artist;
+  }, 240);
+}
+
+/* visualizer: a simulated beat, not the real audio */
+const DEFAULT_COLOURS = ['200,200,220', '170,170,200', '230,230,240', '150,150,180'];
+let cover = null, oldCover = null, coverAt = 0, colours = DEFAULT_COLOURS, vizRunning = false;
+const levels = Array(56).fill(0);
+
+function loadCover(url, id, cors = true) {
+  const img = new Image();
+  if (cors) img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    if (id !== change) return;
+    oldCover = cover;
+    cover = img;
+    coverAt = performance.now();
+    colours = cors ? pickColours(img) : DEFAULT_COLOURS;
+  };
+  img.onerror = () => { if (cors && id === change) loadCover(url, id, false); };
+  img.src = url;
+}
+
+function pickColours(img) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, 32, 32);
+  const d = g.getImageData(0, 0, 32, 32).data;
+  const groups = {};
+  for (let i = 0; i < d.length; i += 4) {
+    const rgb = [d[i], d[i + 1], d[i + 2]];
+    const vivid = Math.max(...rgb) - Math.min(...rgb);
+    const key = rgb.map(v => v >> 6).join('');
+    const group = groups[key] ||= { score: 0, sum: [0, 0, 0], n: 0 };
+    group.score += 1 + vivid / 24;
+    group.n++;
+    rgb.forEach((v, j) => group.sum[j] += v);
+  }
+  const top = Object.values(groups).sort((a, b) => b.score - a.score).slice(0, 4).map(group => {
+    let rgb = group.sum.map(v => v / group.n);
+    const lift = Math.max(1, 210 / Math.max(1, ...rgb)); // keep dark covers visible
+    rgb = rgb.map(v => Math.round(Math.min(255, Math.max(40, v * lift))));
+    return rgb.join(',');
+  });
+  return top.length ? top : DEFAULT_COLOURS;
+}
+
+function startViz() {
+  if (vizRunning) return;
+  vizRunning = true;
+  let last = performance.now(), t = 0;
+  const frame = now => {
+    if ($('viz').hidden) { vizRunning = false; return; }
+    const dt = Math.min(.05, (now - last) / 1000);
+    last = now;
+    if (state.playing) t += dt;
+    drawViz(now, dt, t);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function drawViz(now, dt, t) {
+  const cv = $('wave'), x = cv.getContext('2d');
+  const w = cv.clientWidth, h = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) {
+    cv.width = Math.round(w * d);
+    cv.height = Math.round(h * d);
+  }
+  x.setTransform(d, 0, 0, d, 0, 0);
+  x.clearRect(0, 0, w, h);
+  const beat = state.playing ? Math.pow(1 - (t * 2 % 1), 3) : 0;
+  const size = Math.min(w, h), r = size * .27 * (1 + beat * .03), bw = Math.max(4, size * .022);
+  x.save();
+  x.translate(w / 2, h / 2);
+  for (let i = 0; i < 56; i++) {
+    const m = Math.min(i, 56 - i);
+    const target = state.playing ? Math.abs(Math.sin(m * .7 + t * 5) * Math.sin(m * .23 - t * 2.3)) * (.35 + beat) : 0;
+    levels[i] += (target - levels[i]) * Math.min(1, dt * 14);
+    const c = colours[Math.floor(m / 8) % colours.length];
+    const len = bw * 1.5 + levels[i] * size * .13;
+    x.save();
+    x.rotate(i / 56 * 2 * Math.PI);
+    const y = -(r + size * .03 + len);
+    x.fillStyle = `rgba(${c},.18)`; // soft glow
+    x.beginPath(); x.roundRect(-bw, y - bw / 2, bw * 2, len + bw, bw); x.fill();
+    x.beginPath(); x.roundRect(-bw / 2, y, bw, len, bw / 2);
+    x.fillStyle = `rgba(${c},.55)`; x.fill();
+    x.fillStyle = 'rgba(255,255,255,.14)'; x.fill(); // frost
+    x.strokeStyle = 'rgba(255,255,255,.5)'; x.lineWidth = .8; x.stroke();
+    x.restore();
+  }
+  x.beginPath(); x.arc(0, 0, r, 0, 7); x.save(); x.clip();
+  const k = Math.min(1, (now - coverAt) / 600);
+  if (oldCover && k < 1) {
+    x.globalAlpha = 1 - k;
+    x.drawImage(oldCover, -r, -r, r * 2, r * 2);
+  }
+  x.globalAlpha = k;
+  if (cover) x.drawImage(cover, -r, -r, r * 2, r * 2);
+  x.restore();
+  x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 1.5; x.stroke();
+  x.restore();
+}
+
+// swipe right to left on the player for the visualizer, left to right to return
+let touch = null, swiped = false;
+document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY }; swiped = false; });
+document.addEventListener('pointercancel', () => touch = null);
+document.addEventListener('pointerup', e => {
+  if (!touch) return;
+  const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+  touch = null;
+  if (page !== 'playing' || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  swiped = true;
+  if ((dx < 0) === vizOpen) return;
+  vizOpen = dx < 0;
+  show('playing');
+  $(vizOpen ? 'viz' : 'playing').animate([{ opacity: 0, translate: (vizOpen ? 80 : -80) + 'px' }, { opacity: 1, translate: '0px' }], { duration: 320, easing: 'ease-out' });
+});
 
 async function command(path, method) {
   try {
@@ -261,7 +449,7 @@ function tick() {
   $('ampm').textContent = h < 12 ? 'AM' : 'PM';
   $('date').textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   $('greet').textContent = h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 22 ? 'Good evening' : 'Good night';
-  if (!$('playing').hidden) progress();
+  if (page === 'playing') progress();
 }
 
 function showLast() {
@@ -305,7 +493,7 @@ async function battery() {
 // shift everything slightly to reduce OLED burn-in
 function drift() {
   const r = () => Math.round(Math.random() * 16 - 8) + 'px';
-  for (const v of ['playing', 'clock']) $(v).style.transform = `translate(${r()},${r()})`;
+  for (const v of ['playing', 'viz', 'clock']) $(v).style.transform = `translate(${r()},${r()})`;
 }
 
 async function keepAwake() {
@@ -315,7 +503,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); poll(); } });
 document.addEventListener('click', async e => {
   keepAwake();
-  if (e.target.closest('button, input, #setup') || document.fullscreenElement) return;
+  if (swiped || e.target.closest('button, input, #setup') || document.fullscreenElement) return;
   try {
     await document.documentElement.requestFullscreen();
     await screen.orientation.lock('landscape');
@@ -327,8 +515,8 @@ document.addEventListener('click', async e => {
   $('cid').value = localStorage.cid || '';
   $('connect').onclick = connect;
   $('toggle').onclick = toggle;
-  $('prev').onclick = () => command('previous', 'POST');
-  $('next').onclick = () => command('next', 'POST');
+  $('prev').onclick = () => { direction = -1; command('previous', 'POST'); };
+  $('next').onclick = () => { direction = 1; command('next', 'POST'); };
   setPlaying(false);
   showLast();
   tick(); setInterval(tick, 1000);
