@@ -1,5 +1,9 @@
 # Wall Mount Phone Spotify: update notes
 
+## Version 5.2 (26 December 2026)
+- Playlists and Liked Songs now load the next 50 songs as you scroll.
+- New corner icon on the music screen: swipe up from it to return to the player. It replaces the earlier upward swipe.
+
 ## Version 5.1 (26 December 2026)
 - While music plays, swipe down on the player or visualizer for playlists and search.
 - Swipe up on either to see the clock, with a **Currently playing** card. Tap it to return to the player.

@@ -106,7 +106,10 @@
   .words div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .words .sub{font-size:3.4vmin}
   .empty{padding:3vmin;color:#b9b4cc}
-  #edge{flex:none;height:9vmin}
+  #lib{padding-bottom:5vmin}
+  #corner{position:absolute;right:4vmin;bottom:12vmin;width:17vmin;height:17vmin;border-radius:50%;background:#2c2455;border:1px solid rgba(255,255,255,.2);display:grid;place-items:center;touch-action:none}
+  #corner svg{width:9vmin;height:9vmin}
+  #songs{padding-bottom:26vmin}
   #devices{position:absolute;right:6vmin;top:19vmin;width:80vmin;max-height:65vh;background:#1d1640;border:1px solid rgba(255,255,255,.25)}
 
   #last{flex-direction:row;align-items:center;justify-content:flex-start;gap:3vmin}
@@ -168,7 +171,7 @@
     <button id="deviceButton">Devices</button>
   </div>
   <div class="cols"><div class="list" id="playlists"></div><div class="list" id="songs"></div></div>
-  <div id="edge"></div>
+  <div id="corner" role="button" aria-label="Swipe up to return to the player"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12 6-6 6 6M6 18l6-6 6 6"/></svg></div>
   <div class="list" id="devices" hidden></div>
 </div>
 
@@ -496,7 +499,7 @@ function drawViz(now, dt, t) {
 // swipe right to left on the player for the visualizer, left to right to return
 let touch = null, swiped = false;
 document.addEventListener('dragstart', e => e.preventDefault()); // dragging a picture would cancel the swipe
-document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY, inList: !!e.target.closest('.list') }; swiped = false; });
+document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY, corner: !!e.target.closest('#corner') }; swiped = false; });
 const vertical = (dx, dy) => Math.abs(dy) > Math.abs(dx) * 1.2;
 document.addEventListener('pointercancel', () => {
   touch = null;
@@ -508,19 +511,21 @@ document.addEventListener('pointermove', e => {
   const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
   if (Math.abs(dy) < 10 || !vertical(dx, dy)) return;
   if (libOpen) {
-    if (!touch.inList && dy < 0) placeLibrary(Math.max(0, 1 + dy / innerHeight));
+    if (touch.corner && dy < 0) placeLibrary(Math.max(0, 1 + dy / innerHeight));
   } else if (dy > 0 && !statsOpen && (page === 'clock' || page === 'playing')) {
     placeLibrary(Math.min(1, dy / innerHeight));
   }
 });
 document.addEventListener('pointerup', e => {
   if (!touch) return;
-  const dx = e.clientX - touch.x, dy = e.clientY - touch.y, { inList } = touch;
+  const dx = e.clientX - touch.x, dy = e.clientY - touch.y, { corner } = touch;
   touch = null;
   const up = vertical(dx, dy) && dy < -50;
   if (libOpen) {
-    if (!inList && Math.abs(dy) > 10) swiped = true;
-    if (!$('lib').hidden && !inList) settleLibrary(!(up && libPos < .85));
+    if (!corner) return;
+    swiped = true;
+    if (dy < -innerHeight * .18) leaveLibrary();
+    else settleLibrary(true);
     return;
   }
   if (Math.abs(dx) > 10 || Math.abs(dy) > 10) swiped = true;
@@ -826,8 +831,14 @@ function openStats(open) {
   if (open) loadStats();
 }
 
-/* music screen: pull down on the clock, drag the bottom handle up to leave */
+/* music screen: pull down to open, swipe up from the corner icon to leave */
 let libPos = 0, devices = [], deviceId = '', searchTimer, request = 0, selected = '';
+
+// back to the player if there is one, otherwise the clock
+function leaveLibrary() {
+  if (page === 'clock' && state.playing) show('playing');
+  settleLibrary(false);
+}
 
 function placeLibrary(pos) {
   libPos = pos;
@@ -879,7 +890,31 @@ function element(tag, className, text) {
   return el;
 }
 
-const message = (box, text) => $(box).replaceChildren(element('div', 'empty', text));
+function message(box, text) {
+  $(box).more = null;
+  $(box).replaceChildren(element('div', 'empty', text));
+}
+
+// remember where the next page is; it loads when the list is scrolled near its end
+function paged(box, next, add) {
+  $(box).more = next ? { path: next.replace('https://api.spotify.com/v1', ''), add, busy: false } : null;
+  loadMore(box);
+}
+
+async function loadMore(box) {
+  const el = $(box), more = el.more;
+  if (!more || more.busy || el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight) return;
+  more.busy = true;
+  try {
+    const data = await call(more.path);
+    if (el.more !== more) return; // the list was replaced while loading
+    more.add(data);
+    paged(box, data.next, more.add);
+  } catch (e) {
+    toast(e.message);
+    setTimeout(() => more.busy = false, 5000);
+  }
+}
 
 function row(title, sub, image, onTap, icon) {
   const button = element('button', 'row'), words = element('div', 'words');
@@ -900,11 +935,14 @@ const smallest = images => images?.[images.length - 1]?.url;
 async function loadPlaylists() {
   message('songs', 'Loading');
   const liked = row('Liked Songs', '', null, openLiked, '\u2665');
+  $('playlists').more = null;
   $('playlists').replaceChildren(liked);
   openLiked(liked);
+  const add = data => $('playlists').append(...data.items.filter(Boolean).map(pl => row(pl.name, '', smallest(pl.images), button => openPlaylist(button, pl), '\u266a')));
   try {
     const data = await call('playlists?limit=50');
-    $('playlists').append(...data.items.filter(Boolean).map(pl => row(pl.name, '', smallest(pl.images), button => openPlaylist(button, pl), '\u266a')));
+    add(data);
+    paged('playlists', data.next, add);
   } catch (e) {
     $('playlists').append(element('div', 'empty', e.message));
   }
@@ -912,11 +950,24 @@ async function loadPlaylists() {
 
 function select(button) {
   for (const b of $('playlists').children) b.setAttribute('aria-pressed', b === button);
+  $('songs').more = null;
   $('songs').scrollTop = 0;
 }
 
-function songRows(tracks, onPick) {
-  return tracks.map((t, i) => row(t.name, t.artists?.map(a => a.name).join(', ') || '', smallest(t.album?.images), () => onPick(i)));
+function songRows(tracks, onPick, start = 0) {
+  return tracks.map((t, i) => row(t.name, t.artists?.map(a => a.name).join(', ') || '', smallest(t.album?.images), () => onPick(start + i)));
+}
+
+// shows one page of songs after another in the list
+function songPages(data, onPick) {
+  const all = [];
+  const add = page => {
+    const tracks = page.items.map(e => e.item || e.track).filter(t => t?.uri);
+    $('songs').append(...songRows(tracks, i => onPick(all, i), all.length));
+    all.push(...tracks);
+  };
+  add(data);
+  paged('songs', data.next, add);
 }
 
 async function openLiked(button) {
@@ -924,10 +975,11 @@ async function openLiked(button) {
   const id = ++request;
   message('songs', 'Loading');
   try {
-    const tracks = (await call('tracks?limit=50')).items.map(e => e.track || e.item).filter(t => t?.uri);
+    const data = await call('tracks?limit=50');
     if (id !== request) return;
-    if (!tracks.length) return message('songs', 'No liked songs yet');
-    $('songs').replaceChildren(...songRows(tracks, i => play({ uris: tracks.slice(i).map(t => t.uri) })));
+    if (!data.items.length) return message('songs', 'No liked songs yet');
+    $('songs').replaceChildren();
+    songPages(data, (all, i) => play({ uris: all.slice(i, i + 100).map(t => t.uri) }));
   } catch (e) {
     if (id === request) message('songs', e.message);
   }
@@ -940,9 +992,9 @@ async function openPlaylist(button, pl) {
   $('songs').replaceChildren(playAll, element('div', 'empty', 'Loading'));
   try {
     const data = await call(`/playlists/${pl.id}/items?limit=50`);
-    const tracks = data.items.map(e => e.item || e.track).filter(t => t?.uri);
     if (id !== request) return;
-    $('songs').replaceChildren(playAll, ...songRows(tracks, i => play({ context_uri: pl.uri, offset: { uri: tracks[i].uri } })));
+    $('songs').replaceChildren(playAll);
+    songPages(data, (all, i) => play({ context_uri: pl.uri, offset: { uri: all[i].uri } }));
   } catch (e) {
     if (id !== request) return;
     const why = e.status === 403 ? 'Spotify only lists songs for your own playlists. You can still play it.' : e.message;
@@ -1049,8 +1101,9 @@ document.addEventListener('click', async e => {
   $('toggle').onclick = toggle;
   $('deviceButton').onclick = showDevices;
   $('lib').addEventListener('pointerdown', stayOpen);
-  $('songs').addEventListener('scroll', stayOpen);
-  $('playlists').addEventListener('scroll', stayOpen);
+  for (const box of ['songs', 'playlists']) {
+    $(box).addEventListener('scroll', () => { stayOpen(); loadMore(box); });
+  }
   $('search').addEventListener('input', () => {
     stayOpen();
     clearTimeout(searchTimer);
