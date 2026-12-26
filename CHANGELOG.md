@@ -1,5 +1,14 @@
 # Wall Mount Phone Spotify: update notes
 
+## Version 5.0 (26 December 2026)
+
+### New
+- **Music screen:** pull down on the clock to search songs and browse Liked Songs and your playlists, with playlist covers. Drag the bottom handle up to go back. It closes by itself after 2 idle minutes.
+- **Device picker:** choose where the music plays.
+
+### After updating
+- Tap **Connect Spotify** again to allow playlists and devices.
+
 ## Version 4.0 (26 December 2026)
 
 ### New

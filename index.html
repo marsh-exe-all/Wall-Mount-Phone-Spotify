@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=overlays-content">
 <meta name="theme-color" content="#000000">
 <title>Now Playing</title>
 <style>
@@ -92,6 +92,25 @@
   .recent{margin-top:3vmin;min-width:0}
   .recent .value{font-size:4.8vmin}
 
+  /* music screen */
+  #lib{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;gap:3vmin;padding:5vmin 6vmin 0;background:radial-gradient(circle at 15% 0,#241c5c,transparent 55%),radial-gradient(circle at 90% 100%,#3d1045,transparent 55%),#0b0818;font-size:4.5vmin}
+  #lib button,#lib input{font:inherit;color:#fff;border:0;background:rgba(255,255,255,.1);border-radius:4vmin}
+  #search{flex:1;min-width:0;padding:3vmin 4vmin;outline:none;user-select:text}
+  #deviceButton{padding:3vmin 4vmin;white-space:nowrap;max-width:45vw;overflow:hidden;text-overflow:ellipsis}
+  .cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:4vmin}
+  .list{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;background:rgba(255,255,255,.05);border-radius:5vmin;padding:2vmin}
+  #lib .row{display:flex;align-items:center;gap:3vmin;width:100%;padding:1.8vmin 2vmin;margin-bottom:1vmin;background:none;text-align:left}
+  #lib .row:active,#lib .row[aria-pressed=true]{background:rgba(255,255,255,.16)}
+  .cover{width:14vmin;height:14vmin;border-radius:2.5vmin;flex:none;object-fit:cover;display:grid;place-items:center;background:linear-gradient(135deg,#5b3fd6,#8fb3e8);font-size:7vmin}
+  .words{min-width:0}
+  .words div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .words .sub{font-size:3.4vmin}
+  .empty{padding:3vmin;color:#b9b4cc}
+  #handle{flex:none;height:9vmin;display:grid;place-items:center;touch-action:none}
+  #handle span{width:28vmin;height:1.4vmin;border-radius:9px;background:rgba(255,255,255,.5)}
+  #devices{position:absolute;right:6vmin;top:19vmin;width:80vmin;max-height:65vh;background:#1d1640;border:1px solid rgba(255,255,255,.25)}
+  #pullHint{position:absolute;top:1vmin;left:50%;translate:-50% 0;width:18vmin;height:1.2vmin;border-radius:9px;background:rgba(255,255,255,.25)}
+
   /* setup and messages */
   #setup{flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
   #setup input,#setup button{font:inherit;font-size:16px;padding:14px 18px;width:min(80vw,400px);border-radius:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff}
@@ -128,6 +147,7 @@
 <div class="view" id="viz" hidden><canvas id="wave"></canvas></div>
 
 <div class="view" id="clock" hidden>
+  <div id="pullHint"></div>
   <div id="main" class="glass">
     <div id="greet"></div>
     <div id="time"><span id="hm"></span><span id="ampm"></span></div>
@@ -138,6 +158,16 @@
     <div class="card glass" id="battery" hidden><div class="label">Battery</div><div class="value" id="level"></div><div class="sub" id="power"></div></div>
     <div class="card glass" id="last"><div class="label">Last played</div><div class="value" id="lastTitle">Nothing yet</div><div class="sub" id="lastArtist"></div></div>
   </div>
+</div>
+
+<div id="lib" hidden>
+  <div style="display:flex;gap:3vmin">
+    <input id="search" type="search" placeholder="Search songs" autocomplete="off" enterkeyhint="search" aria-label="Search songs">
+    <button id="deviceButton">Devices</button>
+  </div>
+  <div class="cols"><div class="list" id="playlists"></div><div class="list" id="songs"></div></div>
+  <div id="handle" role="button" aria-label="Back to clock"><span></span></div>
+  <div class="list" id="devices" hidden></div>
 </div>
 
 <div class="view" id="stats" hidden>
@@ -161,12 +191,12 @@
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const SCOPE = 'user-read-currently-playing user-modify-playback-state user-library-modify user-top-read user-read-recently-played';
+const SCOPE = 'user-read-currently-playing user-modify-playback-state user-library-modify user-top-read user-read-recently-played user-library-read playlist-read-private playlist-read-collaborative user-read-playback-state';
 const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
 const state = { playing: false, progress: 0, duration: 0, at: 0, pausedAt: 0 };
 let timer, toastTimer, polling = false;
-let statsOpen = false, statsTimer, statsAt = 0;
+let libOpen = false, libTimer, statsOpen = false, statsTimer, statsAt = 0;
 let track = null;
 let page = '', vizOpen = false, direction = 1, trackKey = '', change = 0;
 
@@ -174,6 +204,7 @@ function show(name) {
   page = name;
   if (name !== 'playing') vizOpen = false;
   if (name !== 'clock') statsOpen = false;
+  if (name !== 'clock' && libOpen) closeLibrary(false);
   $('setup').hidden = name !== 'setup';
   $('clock').hidden = name !== 'clock' || statsOpen;
   $('stats').hidden = name !== 'clock' || !statsOpen;
@@ -219,12 +250,13 @@ async function getToken(params) {
   if (data.refresh_token) localStorage.refresh = data.refresh_token;
 }
 
-async function api(path, method = 'GET') {
+async function api(path, method = 'GET', body) {
   if (Date.now() > Number(localStorage.expires || 0)) {
     await getToken({ grant_type: 'refresh_token', refresh_token: localStorage.refresh });
   }
-  const res = await fetch('https://api.spotify.com/v1/me/' + path, {
-    method, headers: { Authorization: 'Bearer ' + localStorage.access }
+  const res = await fetch('https://api.spotify.com/v1' + (path.startsWith('/') ? path : '/me/' + path), {
+    method, headers: { Authorization: 'Bearer ' + localStorage.access },
+    body: body && JSON.stringify(body)
   });
   if (res.status === 401) localStorage.expires = 0;
   return res;
@@ -459,14 +491,22 @@ function drawViz(now, dt, t) {
 let touch = null, swiped = false;
 document.addEventListener('dragstart', e => e.preventDefault()); // dragging a picture would cancel the swipe
 document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY }; swiped = false; });
-document.addEventListener('pointercancel', () => touch = null);
+document.addEventListener('pointercancel', () => { touch = null; if (!libOpen && !$('lib').hidden) settleLibrary(false); });
+document.addEventListener('pointermove', e => {
+  if (!touch || page !== 'clock' || statsOpen || libOpen) return;
+  const dy = e.clientY - touch.y;
+  if (dy > 10 && dy > Math.abs(e.clientX - touch.x)) placeLibrary(Math.min(1, dy / innerHeight));
+});
 document.addEventListener('pointerup', e => {
   if (!touch) return;
   const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
   touch = null;
-  if (page === 'clock' && Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-    swiped = true;
-    openStats(dy < 0);
+  if (libOpen) return;
+  if (page === 'clock') {
+    const vertical = Math.abs(dy) > Math.abs(dx) * 1.2;
+    if (Math.abs(dy) > 10) swiped = true;
+    if (!statsOpen && !$('lib').hidden) settleLibrary(vertical && dy > innerHeight * .22);
+    else if (vertical && Math.abs(dy) > 50) openStats(dy < 0);
     return;
   }
   if (page !== 'playing' || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
@@ -753,6 +793,199 @@ function openStats(open) {
   if (open) loadStats();
 }
 
+/* music screen: pull down on the clock, drag the bottom handle up to leave */
+let libPos = 0, devices = [], deviceId = '', searchTimer, request = 0, selected = '';
+
+function placeLibrary(pos) {
+  libPos = pos;
+  $('lib').hidden = false;
+  $('lib').style.transform = `translateY(${(pos - 1) * 101}%)`;
+}
+
+function settleLibrary(open) {
+  const from = libPos, el = $('lib');
+  placeLibrary(open ? 1 : 0);
+  const anim = el.animate([{ transform: `translateY(${(from - 1) * 101}%)` }, { transform: el.style.transform }],
+    { duration: 520, easing: open ? 'cubic-bezier(.2,1.2,.35,1)' : 'cubic-bezier(.4,0,.2,1)' });
+  if (!open) anim.onfinish = () => { if (!libOpen) el.hidden = true; };
+  const first = open && !libOpen;
+  libOpen = open;
+  if (!open) return closeLibrary(true);
+  stayOpen();
+  if (first) {
+    $('search').value = '';
+    loadPlaylists();
+    loadDevices();
+  }
+}
+
+function closeLibrary(animated) {
+  libOpen = false;
+  clearTimeout(libTimer);
+  $('search').blur();
+  $('devices').hidden = true;
+  if (!animated) $('lib').hidden = true;
+}
+
+// close after two idle minutes, so a static screen does not burn in
+function stayOpen() {
+  clearTimeout(libTimer);
+  libTimer = setTimeout(() => settleLibrary(false), 120000);
+}
+
+async function call(path, method, body) {
+  const res = await api(path, method, body);
+  if (!res.ok) throw Object.assign(new Error('Spotify error ' + res.status), { status: res.status });
+  return res.status === 200 && method === undefined ? res.json() : null;
+}
+
+function element(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+const message = (box, text) => $(box).replaceChildren(element('div', 'empty', text));
+
+function row(title, sub, image, onTap, icon) {
+  const button = element('button', 'row'), words = element('div', 'words');
+  if (image || icon) {
+    const cover = element(image ? 'img' : 'span', 'cover', image ? undefined : icon);
+    if (image) { cover.src = image; cover.alt = ''; cover.loading = 'lazy'; }
+    button.append(cover);
+  }
+  words.append(element('div', '', title));
+  if (sub) words.append(element('div', 'sub', sub));
+  button.append(words);
+  button.onclick = () => onTap(button);
+  return button;
+}
+
+const smallest = images => images?.[images.length - 1]?.url;
+
+async function loadPlaylists() {
+  message('songs', 'Loading');
+  const liked = row('Liked Songs', '', null, openLiked, '\u2665');
+  $('playlists').replaceChildren(liked);
+  openLiked(liked);
+  try {
+    const data = await call('playlists?limit=50');
+    $('playlists').append(...data.items.filter(Boolean).map(pl => row(pl.name, '', smallest(pl.images), button => openPlaylist(button, pl), '\u266a')));
+  } catch (e) {
+    $('playlists').append(element('div', 'empty', e.message));
+  }
+}
+
+function select(button) {
+  for (const b of $('playlists').children) b.setAttribute('aria-pressed', b === button);
+  $('songs').scrollTop = 0;
+}
+
+function songRows(tracks, onPick) {
+  return tracks.map((t, i) => row(t.name, t.artists?.map(a => a.name).join(', ') || '', smallest(t.album?.images), () => onPick(i)));
+}
+
+async function openLiked(button) {
+  select(button);
+  const id = ++request;
+  message('songs', 'Loading');
+  try {
+    const tracks = (await call('tracks?limit=50')).items.map(e => e.track || e.item).filter(t => t?.uri);
+    if (id !== request) return;
+    if (!tracks.length) return message('songs', 'No liked songs yet');
+    $('songs').replaceChildren(...songRows(tracks, i => play({ uris: tracks.slice(i).map(t => t.uri) })));
+  } catch (e) {
+    if (id === request) message('songs', e.message);
+  }
+}
+
+async function openPlaylist(button, pl) {
+  select(button);
+  const id = ++request;
+  const playAll = row('Play playlist', pl.name, null, () => play({ context_uri: pl.uri }), '\u25b6');
+  $('songs').replaceChildren(playAll, element('div', 'empty', 'Loading'));
+  try {
+    const data = await call(`/playlists/${pl.id}/items?limit=50`);
+    const tracks = data.items.map(e => e.item || e.track).filter(t => t?.uri);
+    if (id !== request) return;
+    $('songs').replaceChildren(playAll, ...songRows(tracks, i => play({ context_uri: pl.uri, offset: { uri: tracks[i].uri } })));
+  } catch (e) {
+    if (id !== request) return;
+    const why = e.status === 403 ? 'Spotify only lists songs for your own playlists. You can still play it.' : e.message;
+    $('songs').replaceChildren(playAll, element('div', 'empty', why));
+  }
+}
+
+async function search(text) {
+  const id = ++request;
+  select(null);
+  message('songs', 'Searching');
+  try {
+    const data = await call('/search?' + new URLSearchParams({ q: text, type: 'track', limit: 10 }));
+    if (id !== request) return;
+    const tracks = data.tracks.items.filter(Boolean);
+    if (!tracks.length) return message('songs', 'No songs found');
+    $('songs').replaceChildren(...songRows(tracks, i => play({ uris: [tracks[i].uri] })));
+  } catch (e) {
+    if (id === request) message('songs', e.message);
+  }
+}
+
+async function loadDevices() {
+  try {
+    devices = (await call('player/devices')).devices.filter(d => d.id && !d.is_restricted);
+  } catch (e) {
+    devices = [];
+    toast(e.message);
+  }
+  if (!devices.some(d => d.id === deviceId)) deviceId = '';
+  const current = devices.find(d => d.id === deviceId) || devices.find(d => d.is_active);
+  $('deviceButton').textContent = current ? 'Playing on ' + current.name : 'Choose device';
+}
+
+async function showDevices() {
+  if (!$('devices').hidden) return $('devices').hidden = true;
+  message('devices', 'Looking for devices');
+  $('devices').hidden = false;
+  await loadDevices();
+  if (!devices.length) return message('devices', 'None found. Open Spotify on a device, then try again.');
+  $('devices').replaceChildren(...devices.map(d => {
+    const button = row(d.name, d.type, null, () => pickDevice(d));
+    button.setAttribute('aria-pressed', deviceId ? d.id === deviceId : d.is_active);
+    return button;
+  }));
+}
+
+async function pickDevice(device) {
+  $('devices').hidden = true;
+  try {
+    await call('player', 'PUT', { device_ids: [device.id], play: state.playing });
+    deviceId = device.id;
+    $('deviceButton').textContent = 'Playing on ' + device.name;
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function play(body) {
+  try {
+    if (!deviceId) {
+      await loadDevices();
+      const target = devices.find(d => d.is_active) || devices[0];
+      if (!target) return toast('Open Spotify on your laptop first');
+      deviceId = target.id;
+    }
+    await call('player/play?device_id=' + encodeURIComponent(deviceId), 'PUT', body);
+    state.pausedAt = 0;
+    clearTimeout(timer);
+    timer = setTimeout(poll, 700);
+  } catch (e) {
+    deviceId = '';
+    toast(e.message);
+  }
+}
+
 // shift everything slightly to reduce OLED burn-in
 function drift() {
   const r = () => Math.round(Math.random() * 16 - 8) + 'px';
@@ -767,7 +1000,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ke
 document.addEventListener('click', async e => {
   keepAwake();
   unlockAudio();
-  if (swiped || e.target.closest('button, input, #setup, #art') || document.fullscreenElement) return;
+  if (swiped || e.target.closest('button, input, #setup, #art, #lib') || document.fullscreenElement) return;
   try {
     await document.documentElement.requestFullscreen();
     await screen.orientation.lock('landscape');
@@ -779,6 +1012,23 @@ document.addEventListener('click', async e => {
   $('cid').value = localStorage.cid || '';
   $('connect').onclick = connect;
   $('toggle').onclick = toggle;
+  $('deviceButton').onclick = showDevices;
+  $('lib').addEventListener('pointerdown', stayOpen);
+  $('songs').addEventListener('scroll', stayOpen);
+  $('playlists').addEventListener('scroll', stayOpen);
+  $('search').addEventListener('input', () => {
+    stayOpen();
+    clearTimeout(searchTimer);
+    const text = $('search').value.trim();
+    if (text) searchTimer = setTimeout(() => search(text), 450);
+  });
+  $('search').addEventListener('keydown', e => { if (e.key === 'Enter') $('search').blur(); });
+  let from = null;
+  $('handle').addEventListener('pointerdown', e => { from = e.clientY; $('handle').setPointerCapture(e.pointerId); });
+  $('handle').addEventListener('pointermove', e => { if (from !== null) placeLibrary(Math.max(0, Math.min(1, 1 + (e.clientY - from) / innerHeight))); });
+  const release = () => { if (from !== null) { from = null; settleLibrary(libPos > .82); } };
+  $('handle').addEventListener('pointerup', release);
+  $('handle').addEventListener('pointercancel', release);
   let lastTap = 0;
   $('art').addEventListener('pointerup', () => {
     if (swiped) return;
