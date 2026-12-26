@@ -64,6 +64,34 @@
   #wave{width:100%;height:100%;display:block}
   .ghost{position:fixed;pointer-events:none;margin:0}
 
+  /* battery alerts */
+  #island{position:fixed;z-index:5;top:2vmin;left:50%;translate:-50% 0;display:flex;align-items:center;gap:3vmin;background:#000;color:#fff;border:0;border-radius:99px;padding:3vmin 6vmin;font:inherit;font-size:4.5vmin;white-space:nowrap}
+  #alert{position:fixed;z-index:5;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;text-align:center}
+  #alert.low{background:radial-gradient(circle,#4a1220,#0b0308 75%)}
+  #alert.full{background:radial-gradient(circle,#0c3b2a,#020b08 75%)}
+  .low .accent{color:#ff6b6b}.full .accent{color:#5dcaa5}
+  #alert svg{width:28vmin;height:28vmin}
+  #island svg{width:6vmin;height:6vmin}
+  #alertTitle{font-size:10vmin;font-weight:600}
+  #alertText{font-size:5vmin;color:#d6d2e4}
+  #dismiss{font:inherit;font-size:4.5vmin;color:#fff;background:rgba(255,255,255,.18);border:0;border-radius:99px;padding:2.5vmin 9vmin;margin-top:3vmin}
+
+  /* short notices, like heart, listening stats */
+  #note{position:fixed;z-index:4;top:2vmin;left:50%;translate:-50% 0;display:flex;align-items:center;gap:3vmin;background:#000;border-radius:99px;padding:3vmin 6vmin;font-size:4.5vmin;white-space:nowrap;max-width:92vw}
+  #note.lower{top:17vmin}
+  #note img{width:8vmin;height:8vmin;border-radius:50%;margin-left:-3vmin}
+  #note svg{width:5vmin;height:5vmin;flex:none}
+  #note span{overflow:hidden;text-overflow:ellipsis}
+  #art{touch-action:none}
+  .heart{position:fixed;z-index:4;pointer-events:none;translate:-50% -50%;fill:#ff4d6d;filter:drop-shadow(0 0 3vmin #ff4d6d)}
+  #stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4vmin}
+  #stats .glass{padding:5vmin;min-width:0;overflow:hidden;display:flex;flex-direction:column;gap:2vmin}
+  #stats img{width:34vmin;height:34vmin;object-fit:cover;border-radius:4vmin;flex:none}
+  #stats img.round{border-radius:50%}
+  #stats img:not([src]){visibility:hidden}
+  .recent{margin-top:3vmin;min-width:0}
+  .recent .value{font-size:4.8vmin}
+
   /* setup and messages */
   #setup{flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
   #setup input,#setup button{font:inherit;font-size:16px;padding:14px 18px;width:min(80vw,400px);border-radius:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff}
@@ -112,28 +140,48 @@
   </div>
 </div>
 
+<div class="view" id="stats" hidden>
+  <div class="glass"><div class="label">Top song, last 4 weeks</div><img id="topArt" alt=""><div class="value" id="topSong">Loading</div><div class="sub" id="topSongBy"></div></div>
+  <div class="glass"><div class="label">Favourite artist</div><img id="artistArt" class="round" alt=""><div class="value" id="topArtist">Loading</div><div class="sub" id="moreArtists"></div></div>
+  <div class="glass"><div class="label">Recently played</div><div id="recent"></div></div>
+</div>
+
+<div id="note" hidden></div>
+<button id="island" hidden></button>
+<div id="alert" hidden>
+  <div class="accent" id="alertIcon"></div>
+  <div id="alertTitle"></div>
+  <div id="alertText"></div>
+  <button id="dismiss">Dismiss</button>
+</div>
+
 <div id="toast" class="glass" hidden></div>
 
 <script>
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const SCOPE = 'user-read-currently-playing user-modify-playback-state';
+const SCOPE = 'user-read-currently-playing user-modify-playback-state user-library-modify user-top-read user-read-recently-played';
 const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
 const state = { playing: false, progress: 0, duration: 0, at: 0, pausedAt: 0 };
 let timer, toastTimer, polling = false;
+let statsOpen = false, statsTimer, statsAt = 0;
+let track = null;
 let page = '', vizOpen = false, direction = 1, trackKey = '', change = 0;
 
 function show(name) {
   page = name;
   if (name !== 'playing') vizOpen = false;
+  if (name !== 'clock') statsOpen = false;
   $('setup').hidden = name !== 'setup';
-  $('clock').hidden = name !== 'clock';
+  $('clock').hidden = name !== 'clock' || statsOpen;
+  $('stats').hidden = name !== 'clock' || !statsOpen;
   $('playing').hidden = name !== 'playing' || vizOpen;
   $('viz').hidden = name !== 'playing' || !vizOpen;
   if (!$('viz').hidden) startViz();
   document.body.classList.toggle('music', name === 'playing');
+  renderAlert();
 }
 
 function toast(text) {
@@ -175,7 +223,7 @@ async function api(path, method = 'GET') {
   if (Date.now() > Number(localStorage.expires || 0)) {
     await getToken({ grant_type: 'refresh_token', refresh_token: localStorage.refresh });
   }
-  const res = await fetch('https://api.spotify.com/v1/me/player/' + path, {
+  const res = await fetch('https://api.spotify.com/v1/me/' + path, {
     method, headers: { Authorization: 'Bearer ' + localStorage.access }
   });
   if (res.status === 401) localStorage.expires = 0;
@@ -209,10 +257,12 @@ function render(data) {
   const artist = item.artists?.map(a => a.name).join(', ') || item.show?.name || '';
   const url = images[0]?.url || '';
   const key = item.uri || item.name + artist;
+  track = item;
   if (key !== trackKey) {
     const first = !trackKey;
     trackKey = key;
     changeSong(url, item.name, artist, first);
+    if (!first && vizOpen) songNote(images[images.length - 1]?.url, item.name + ' · ' + artist);
   }
   Object.assign(state, { progress: data.progress_ms || 0, duration: item.duration_ms || 0, at: Date.now() });
   setPlaying(data.is_playing);
@@ -228,7 +278,7 @@ async function poll() {
   let wait = 3000;
   try {
     if (!connected()) { show('setup'); polling = false; return; }
-    const res = await api('currently-playing?additional_types=episode');
+    const res = await api('player/currently-playing?additional_types=episode');
     if (res.status === 429) {
       wait = (Number(res.headers.get('Retry-After')) || 30) * 1000;
     } else if (res.status === 204) {
@@ -407,12 +457,18 @@ function drawViz(now, dt, t) {
 
 // swipe right to left on the player for the visualizer, left to right to return
 let touch = null, swiped = false;
+document.addEventListener('dragstart', e => e.preventDefault()); // dragging a picture would cancel the swipe
 document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY }; swiped = false; });
 document.addEventListener('pointercancel', () => touch = null);
 document.addEventListener('pointerup', e => {
   if (!touch) return;
   const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
   touch = null;
+  if (page === 'clock' && Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+    swiped = true;
+    openStats(dy < 0);
+    return;
+  }
   if (page !== 'playing' || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
   swiped = true;
   if ((dx < 0) === vizOpen) return;
@@ -423,7 +479,7 @@ document.addEventListener('pointerup', e => {
 
 async function command(path, method) {
   try {
-    const res = await api(path, method);
+    const res = await api('player/' + path, method);
     if (res.status === 404) toast('No active Spotify device. Press play on the laptop once.');
     else if (!res.ok) toast('Spotify refused that (error ' + res.status + ')');
   } catch (e) {
@@ -477,23 +533,230 @@ function weather() {
   }, () => {});
 }
 
+/* sounds */
+let audio;
+function unlockAudio() {
+  audio ||= new AudioContext();
+  audio.resume();
+}
+
+// notes are [frequency, start, length] in seconds
+function playNotes(notes, volume = .15) {
+  if (audio?.state !== 'running') return;
+  for (const [freq, at, length, level = volume] of notes) {
+    const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.exponentialRampToValueAtTime(level, t + .02);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + length);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + length + .02);
+  }
+}
+const CONNECT_BELL = [[880, 0, 1.1, .14], [1760, 0, .5, .04], [1318.5, .18, 1.2, .12], [2637, .18, .4, .03]];
+const DISCONNECT_BELL = [[1318.5, 0, 1, .12], [2637, 0, .35, .03], [880, .18, 1.2, .13], [1760, .18, .4, .03]];
+const LOW_BEEP = [[660, 0, .18], [440, .22, .3]];
+const FULL_BEEP = [[660, 0, .18], [880, .22, .3]];
+
+/* battery alerts */
+const ICON = level => `<svg viewBox="0 0 24 24" fill="currentColor"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M3 7h15a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><path d="M20.5 10H22v4h-1.5z"/><rect x="4" y="9" width="${level}" height="6"/></svg>`;
+let cell = null, alertKind = '', dismissed = false, beeped = false, tuneAt = 0;
+
+function checkBattery() {
+  const level = Math.round(cell.level * 100);
+  const kind = !cell.charging && level <= 25 ? 'low' : cell.charging && level >= 80 ? 'full' : '';
+  if (kind !== alertKind) {
+    alertKind = kind;
+    dismissed = beeped = false;
+  }
+  renderAlert();
+}
+
+function renderAlert() {
+  const visible = alertKind && !dismissed;
+  const asIsland = visible && page === 'playing';
+  const asPage = visible && page === 'clock';
+  $('island').hidden = !asIsland;
+  $('alert').hidden = !asPage;
+  if (!asIsland && !asPage) return;
+  if (asPage && !beeped) { // never over music
+    beeped = true;
+    const wait = Math.max(0, tuneAt - Date.now()) / 1000;
+    playNotes((alertKind === 'low' ? LOW_BEEP : FULL_BEEP).map(([f, at, len]) => [f, at + wait, len]));
+  }
+  const low = alertKind === 'low', level = Math.round(cell.level * 100), icon = ICON(low ? 3 : 11);
+  if (asIsland) {
+    const html = `<span class="accent">${icon}</span><span>${low ? 'Low battery' : 'Unplug charger'}</span><span class="accent">${level}%</span>`;
+    $('island').className = alertKind;
+    if ($('island').dataset.html !== html) $('island').innerHTML = $('island').dataset.html = html;
+    return;
+  }
+  $('alert').className = alertKind;
+  $('alertIcon').innerHTML = icon;
+  $('alertTitle').textContent = low ? `Battery low: ${level}%` : `Charged to ${level}%`;
+  $('alertText').textContent = low ? 'Plug in the charger' : 'Unplug the charger';
+}
+
 async function battery() {
   if (!navigator.getBattery) return;
-  const b = await navigator.getBattery();
+  cell = await navigator.getBattery();
   const update = () => {
-    $('level').textContent = Math.round(b.level * 100) + '%';
-    $('power').textContent = b.charging ? 'Charging' : 'On battery';
+    $('level').textContent = Math.round(cell.level * 100) + '%';
+    $('power').textContent = cell.charging ? 'Charging' : 'On battery';
     $('battery').hidden = false;
+    checkBattery();
   };
-  b.addEventListener('levelchange', update);
-  b.addEventListener('chargingchange', update);
+  cell.addEventListener('levelchange', update);
+  cell.addEventListener('chargingchange', () => {
+    if (cell.charging && page === 'clock') tuneAt = Date.now() + 1500;
+    update();
+    chargerChanged();
+  });
   update();
+}
+
+/* notices */
+const BOLT = '<svg viewBox="0 0 24 24" fill="#5dcaa5"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
+const PLUG = '<svg viewBox="0 0 24 24" fill="none" stroke="#efb05a" stroke-width="2" stroke-linecap="round"><path d="M8 2v5M16 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5M3 3l18 18"/></svg>';
+let noteTimer;
+
+// a small island that fades after 4 seconds
+function note(icon, text, extra = '') {
+  const el = $('note'), label = document.createElement('span');
+  label.textContent = text;
+  el.replaceChildren(icon, label);
+  if (extra) el.append(extra);
+  el.hidden = false;
+  el.classList.toggle('lower', !$('island').hidden);
+  el.getAnimations().forEach(a => a.cancel());
+  el.animate([{ scale: '.3 .8', opacity: 0 }, { scale: '1.06 1', opacity: 1, offset: .1 }, { scale: '1', opacity: 1, offset: .15 },
+    { scale: '1', opacity: 1, offset: .9 }, { scale: '.4 .8', opacity: 0 }], { duration: 4000, easing: 'ease-out', fill: 'forwards' });
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => el.hidden = true, 4000);
+}
+
+const svg = markup => new DOMParser().parseFromString(markup.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml').documentElement;
+
+function songNote(url, text) {
+  const img = new Image();
+  if (url) img.src = url;
+  note(img, text);
+}
+
+function chargerChanged() {
+  if (page !== 'playing' && page !== 'clock') return;
+  const level = Math.round(cell.level * 100), percent = level + '%';
+  if (cell.charging) {
+    if (page === 'clock') playNotes(CONNECT_BELL);
+    else if (level < 80) note(svg(BOLT), 'Charger connected', percent); // 80+ shows "Unplug charger"
+    else $('note').hidden = true;
+  } else if (level > 25) { // 25 and under shows the low battery alert
+    if (page === 'clock') playNotes(DISCONNECT_BELL);
+    note(svg(PLUG), 'Charger disconnected', percent);
+  } else {
+    $('note').hidden = true;
+  }
+}
+
+/* double-tap the cover to like */
+const HEART = 'M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.400-9 12-9 12z';
+
+function heart(x, y, size) {
+  const el = svg(`<svg viewBox="0 0 24 24"><path d="${HEART}"/></svg>`);
+  el.classList.add('heart');
+  Object.assign(el.style, { left: x + 'px', top: y + 'px', width: size, height: size });
+  document.body.appendChild(el);
+  return el;
+}
+
+function heartBurst() {
+  const box = $('art').getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+  const big = heart(x, y, '30vmin');
+  big.animate([{ scale: '0', opacity: 0, rotate: '-20deg' }, { scale: '1.35', opacity: 1, rotate: '8deg', offset: .3 }, { scale: '1', rotate: '0deg', offset: .45 },
+    { scale: '1.1', opacity: 1, offset: .7 }, { scale: '.8', opacity: 0, translate: '-50% -130%' }], { duration: 1100, easing: 'ease-out', fill: 'forwards' }).onfinish = () => big.remove();
+  for (let i = 0; i < 10; i++) {
+    const small = heart(x, y, '7vmin'), angle = i / 10 * 6.283, far = 30 + (i % 2) * 10;
+    small.animate([{ opacity: 0, scale: '.3' }, { opacity: 1, offset: .2 }, { opacity: 0, scale: '1', transform: `translate(${Math.cos(angle) * far}vmin,${Math.sin(angle) * far}vmin)` }],
+      { duration: 850, delay: 200, easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'both' }).onfinish = () => small.remove();
+  }
+}
+
+// saving again is harmless: it never removes a like
+async function like() {
+  if (!track?.uri) return;
+  const name = track.name;
+  heartBurst();
+  try {
+    const res = await api('library?uris=' + encodeURIComponent(track.uri), 'PUT');
+    if (res.ok) toast('Added to Liked Songs: ' + name);
+    else toast('Could not like the song (error ' + res.status + ')');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* listening stats: swipe up on the clock */
+async function getJson(path) {
+  const res = await api(path);
+  if (!res.ok) throw new Error('error ' + res.status);
+  return res.json();
+}
+
+function picture(el, images) {
+  if (images?.[0]) el.src = images[0].url;
+  else el.removeAttribute('src');
+}
+
+const names = list => list.map(a => a.name).join(', ');
+
+async function loadStats() {
+  if (Date.now() - statsAt < 5 * 60000) return;
+  statsAt = Date.now();
+  const failed = (id, e) => { $(id).textContent = 'Unavailable (' + e.message + ')'; statsAt = 0; };
+  await Promise.all([
+    getJson('top/tracks?time_range=short_term&limit=1').then(d => {
+      const t = d.items[0];
+      $('topSong').textContent = t ? t.name : 'Not enough listening yet';
+      $('topSongBy').textContent = t ? names(t.artists) : '';
+      picture($('topArt'), t?.album?.images);
+    }).catch(e => failed('topSong', e)),
+    getJson('top/artists?time_range=short_term&limit=3').then(d => {
+      const [first, ...rest] = d.items;
+      $('topArtist').textContent = first ? first.name : 'Not enough listening yet';
+      $('moreArtists').textContent = rest.length ? 'Then: ' + names(rest) : '';
+      picture($('artistArt'), first?.images);
+    }).catch(e => failed('topArtist', e)),
+    getJson('player/recently-played?limit=3').then(d => {
+      $('recent').replaceChildren(...d.items.map(({ track: t }) => {
+        const row = document.createElement('div');
+        row.className = 'recent';
+        for (const [cls, text] of [['value', t.name], ['sub', names(t.artists)]]) {
+          const line = document.createElement('div');
+          line.className = cls;
+          line.textContent = text;
+          row.append(line);
+        }
+        return row;
+      }));
+    }).catch(e => failed('recent', e))
+  ]);
+}
+
+function openStats(open) {
+  clearTimeout(statsTimer);
+  if (open) statsTimer = setTimeout(() => openStats(false), 30000);
+  if (open === statsOpen) return;
+  statsOpen = open;
+  show('clock');
+  $(open ? 'stats' : 'clock').animate([{ opacity: 0, translate: `0 ${open ? 100 : -100}px` }, { opacity: 1, translate: '0 0' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  if (open) loadStats();
 }
 
 // shift everything slightly to reduce OLED burn-in
 function drift() {
   const r = () => Math.round(Math.random() * 16 - 8) + 'px';
-  for (const v of ['playing', 'viz', 'clock']) $(v).style.transform = `translate(${r()},${r()})`;
+  for (const v of ['playing', 'viz', 'clock', 'stats']) $(v).style.transform = `translate(${r()},${r()})`;
 }
 
 async function keepAwake() {
@@ -503,7 +766,8 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); poll(); } });
 document.addEventListener('click', async e => {
   keepAwake();
-  if (swiped || e.target.closest('button, input, #setup') || document.fullscreenElement) return;
+  unlockAudio();
+  if (swiped || e.target.closest('button, input, #setup, #art') || document.fullscreenElement) return;
   try {
     await document.documentElement.requestFullscreen();
     await screen.orientation.lock('landscape');
@@ -515,10 +779,17 @@ document.addEventListener('click', async e => {
   $('cid').value = localStorage.cid || '';
   $('connect').onclick = connect;
   $('toggle').onclick = toggle;
+  let lastTap = 0;
+  $('art').addEventListener('pointerup', () => {
+    if (swiped) return;
+    if (Date.now() - lastTap < 350) { lastTap = 0; like(); }
+    else lastTap = Date.now();
+  });
   $('prev').onclick = () => { direction = -1; command('previous', 'POST'); };
   $('next').onclick = () => { direction = 1; command('next', 'POST'); };
   setPlaying(false);
   showLast();
+  $('island').onclick = $('dismiss').onclick = () => { dismissed = true; renderAlert(); };
   tick(); setInterval(tick, 1000);
   drift(); setInterval(drift, 60000);
   weather(); setInterval(weather, 30 * 60000);
