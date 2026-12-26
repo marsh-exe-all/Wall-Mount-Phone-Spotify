@@ -106,10 +106,13 @@
   .words div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .words .sub{font-size:3.4vmin}
   .empty{padding:3vmin;color:#b9b4cc}
-  #handle{flex:none;height:9vmin;display:grid;place-items:center;touch-action:none}
-  #handle span{width:28vmin;height:1.4vmin;border-radius:9px;background:rgba(255,255,255,.5)}
+  #edge{flex:none;height:9vmin}
   #devices{position:absolute;right:6vmin;top:19vmin;width:80vmin;max-height:65vh;background:#1d1640;border:1px solid rgba(255,255,255,.25)}
-  #pullHint{position:absolute;top:1vmin;left:50%;translate:-50% 0;width:18vmin;height:1.2vmin;border-radius:9px;background:rgba(255,255,255,.25)}
+
+  #last{flex-direction:row;align-items:center;justify-content:flex-start;gap:3vmin}
+  #lastArt{width:15vmin;height:15vmin;border-radius:3vmin;flex:none;object-fit:cover}
+  .lastWords{min-width:0;display:flex;flex-direction:column;gap:1vmin}
+  #last.now .label{color:#5dcaa5}
 
   /* setup and messages */
   #setup{flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
@@ -147,7 +150,6 @@
 <div class="view" id="viz" hidden><canvas id="wave"></canvas></div>
 
 <div class="view" id="clock" hidden>
-  <div id="pullHint"></div>
   <div id="main" class="glass">
     <div id="greet"></div>
     <div id="time"><span id="hm"></span><span id="ampm"></span></div>
@@ -156,7 +158,7 @@
   <div id="side">
     <div class="card glass" id="weather" hidden><div class="label">Weather</div><div class="value" id="temp"></div><div class="sub" id="sky"></div></div>
     <div class="card glass" id="battery" hidden><div class="label">Battery</div><div class="value" id="level"></div><div class="sub" id="power"></div></div>
-    <div class="card glass" id="last"><div class="label">Last played</div><div class="value" id="lastTitle">Nothing yet</div><div class="sub" id="lastArtist"></div></div>
+    <div class="card glass" id="last"><img id="lastArt" alt="" hidden><div class="lastWords"><div class="label" id="lastLabel">Last played</div><div class="value" id="lastTitle">Nothing yet</div><div class="sub" id="lastArtist"></div></div></div>
   </div>
 </div>
 
@@ -166,7 +168,7 @@
     <button id="deviceButton">Devices</button>
   </div>
   <div class="cols"><div class="list" id="playlists"></div><div class="list" id="songs"></div></div>
-  <div id="handle" role="button" aria-label="Back to clock"><span></span></div>
+  <div id="edge"></div>
   <div class="list" id="devices" hidden></div>
 </div>
 
@@ -196,7 +198,7 @@ const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
 const state = { playing: false, progress: 0, duration: 0, at: 0, pausedAt: 0 };
 let timer, toastTimer, polling = false;
-let libOpen = false, libTimer, statsOpen = false, statsTimer, statsAt = 0;
+let peek = false, libOpen = false, libTimer, statsOpen = false, statsTimer, statsAt = 0;
 let track = null;
 let page = '', vizOpen = false, direction = 1, trackKey = '', change = 0;
 
@@ -204,7 +206,9 @@ function show(name) {
   page = name;
   if (name !== 'playing') vizOpen = false;
   if (name !== 'clock') statsOpen = false;
-  if (name !== 'clock' && libOpen) closeLibrary(false);
+  if (name !== 'clock') peek = false;
+  if (name === 'setup' && libOpen) closeLibrary(false);
+  showLast();
   $('setup').hidden = name !== 'setup';
   $('clock').hidden = name !== 'clock' || statsOpen;
   $('stats').hidden = name !== 'clock' || !statsOpen;
@@ -278,6 +282,7 @@ function setPlaying(on) {
 
 // paused music stays on screen for 2 minutes, then the clock takes over
 function idle() {
+  if (peek) { peek = false; show('clock'); }
   if (state.playing) setPlaying(false);
   if (!state.pausedAt) state.pausedAt = Date.now();
   if (page !== 'playing' || Date.now() - state.pausedAt > 120000) show('clock');
@@ -318,7 +323,7 @@ async function poll() {
     } else if (res.ok) {
       const data = await res.json();
       if (!data.item) idle();
-      else if (data.is_playing) { state.pausedAt = 0; render(data); show('playing'); }
+      else if (data.is_playing) { state.pausedAt = 0; render(data); if (!peek) show('playing'); }
       else { if (page === 'playing') render(data); idle(); }
     } else if (res.status !== 401) {
       throw new Error('Spotify returned error ' + res.status);
@@ -336,6 +341,7 @@ async function poll() {
 function setSong(url, title, artist) {
   if (url) {
     $('art').src = url;
+    if (peek) $('lastArt').src = url;
     $('bg').style.backgroundImage = `url("${url}")`;
   }
   $('title').textContent = title;
@@ -490,32 +496,53 @@ function drawViz(now, dt, t) {
 // swipe right to left on the player for the visualizer, left to right to return
 let touch = null, swiped = false;
 document.addEventListener('dragstart', e => e.preventDefault()); // dragging a picture would cancel the swipe
-document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY }; swiped = false; });
-document.addEventListener('pointercancel', () => { touch = null; if (!libOpen && !$('lib').hidden) settleLibrary(false); });
+document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY, inList: !!e.target.closest('.list') }; swiped = false; });
+const vertical = (dx, dy) => Math.abs(dy) > Math.abs(dx) * 1.2;
+document.addEventListener('pointercancel', () => {
+  touch = null;
+  if (!$('lib').hidden) settleLibrary(libOpen);
+});
+// the screen follows the finger: down to open the music screen, up to close it
 document.addEventListener('pointermove', e => {
-  if (!touch || page !== 'clock' || statsOpen || libOpen) return;
-  const dy = e.clientY - touch.y;
-  if (dy > 10 && dy > Math.abs(e.clientX - touch.x)) placeLibrary(Math.min(1, dy / innerHeight));
+  if (!touch) return;
+  const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+  if (Math.abs(dy) < 10 || !vertical(dx, dy)) return;
+  if (libOpen) {
+    if (!touch.inList && dy < 0) placeLibrary(Math.max(0, 1 + dy / innerHeight));
+  } else if (dy > 0 && !statsOpen && (page === 'clock' || page === 'playing')) {
+    placeLibrary(Math.min(1, dy / innerHeight));
+  }
 });
 document.addEventListener('pointerup', e => {
   if (!touch) return;
-  const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+  const dx = e.clientX - touch.x, dy = e.clientY - touch.y, { inList } = touch;
   touch = null;
-  if (libOpen) return;
-  if (page === 'clock') {
-    const vertical = Math.abs(dy) > Math.abs(dx) * 1.2;
-    if (Math.abs(dy) > 10) swiped = true;
-    if (!statsOpen && !$('lib').hidden) settleLibrary(vertical && dy > innerHeight * .22);
-    else if (vertical && Math.abs(dy) > 50) openStats(dy < 0);
+  const up = vertical(dx, dy) && dy < -50;
+  if (libOpen) {
+    if (!inList && Math.abs(dy) > 10) swiped = true;
+    if (!$('lib').hidden && !inList) settleLibrary(!(up && libPos < .85));
     return;
   }
-  if (page !== 'playing' || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-  swiped = true;
-  if ((dx < 0) === vizOpen) return;
+  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) swiped = true;
+  if (!statsOpen && !$('lib').hidden) return settleLibrary(vertical(dx, dy) && dy > innerHeight * .22);
+  if (page === 'clock') {
+    if (vertical(dx, dy) && Math.abs(dy) > 50) openStats(dy < 0);
+    return;
+  }
+  if (page !== 'playing') return;
+  if (up) { // clock, with the current song in place of "Last played"
+    peek = state.playing;
+    show('clock');
+    $('clock').animate([{ opacity: 0, translate: '0 100px' }, { opacity: 1, translate: '0 0' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    return;
+  }
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || (dx < 0) === vizOpen) return;
   vizOpen = dx < 0;
   show('playing');
   $(vizOpen ? 'viz' : 'playing').animate([{ opacity: 0, translate: (vizOpen ? 80 : -80) + 'px' }, { opacity: 1, translate: '0px' }], { duration: 320, easing: 'ease-out' });
 });
+// a swipe that starts on a button must not also press it
+document.addEventListener('click', e => { if (swiped) { swiped = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
 async function command(path, method) {
   try {
@@ -554,6 +581,11 @@ function showLast() {
     $('lastTitle').textContent = title;
     $('lastArtist').textContent = artist;
   } catch (e) {}
+  const art = $('art').getAttribute('src');
+  $('lastLabel').textContent = peek ? 'Currently playing' : 'Last played';
+  $('last').classList.toggle('now', peek);
+  $('lastArt').hidden = !peek || !art;
+  if (peek && art && $('lastArt').getAttribute('src') !== art) $('lastArt').src = art;
 }
 
 const sky = c => c === 0 ? 'Clear' : c <= 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c <= 48 ? 'Fog' : c <= 67 ? 'Rain' : c <= 77 ? 'Snow' : c <= 82 ? 'Showers' : c <= 86 ? 'Snow showers' : 'Thunderstorm';
@@ -615,8 +647,8 @@ function checkBattery() {
 
 function renderAlert() {
   const visible = alertKind && !dismissed;
-  const asIsland = visible && page === 'playing';
-  const asPage = visible && page === 'clock';
+  const asIsland = visible && (page === 'playing' || peek);
+  const asPage = visible && page === 'clock' && !peek;
   $('island').hidden = !asIsland;
   $('alert').hidden = !asPage;
   if (!asIsland && !asPage) return;
@@ -649,7 +681,7 @@ async function battery() {
   };
   cell.addEventListener('levelchange', update);
   cell.addEventListener('chargingchange', () => {
-    if (cell.charging && page === 'clock') tuneAt = Date.now() + 1500;
+    if (cell.charging && page === 'clock' && !peek) tuneAt = Date.now() + 1500;
     update();
     chargerChanged();
   });
@@ -687,12 +719,13 @@ function songNote(url, text) {
 function chargerChanged() {
   if (page !== 'playing' && page !== 'clock') return;
   const level = Math.round(cell.level * 100), percent = level + '%';
+  const loud = page === 'clock' && !peek; // no sounds while music is playing
   if (cell.charging) {
-    if (page === 'clock') playNotes(CONNECT_BELL);
+    if (loud) playNotes(CONNECT_BELL);
     else if (level < 80) note(svg(BOLT), 'Charger connected', percent); // 80+ shows "Unplug charger"
     else $('note').hidden = true;
   } else if (level > 25) { // 25 and under shows the low battery alert
-    if (page === 'clock') playNotes(DISCONNECT_BELL);
+    if (loud) playNotes(DISCONNECT_BELL);
     note(svg(PLUG), 'Charger disconnected', percent);
   } else {
     $('note').hidden = true;
@@ -978,6 +1011,8 @@ async function play(body) {
     }
     await call('player/play?device_id=' + encodeURIComponent(deviceId), 'PUT', body);
     state.pausedAt = 0;
+    peek = false;
+    if (libOpen) settleLibrary(false);
     clearTimeout(timer);
     timer = setTimeout(poll, 700);
   } catch (e) {
@@ -1023,12 +1058,6 @@ document.addEventListener('click', async e => {
     if (text) searchTimer = setTimeout(() => search(text), 450);
   });
   $('search').addEventListener('keydown', e => { if (e.key === 'Enter') $('search').blur(); });
-  let from = null;
-  $('handle').addEventListener('pointerdown', e => { from = e.clientY; $('handle').setPointerCapture(e.pointerId); });
-  $('handle').addEventListener('pointermove', e => { if (from !== null) placeLibrary(Math.max(0, Math.min(1, 1 + (e.clientY - from) / innerHeight))); });
-  const release = () => { if (from !== null) { from = null; settleLibrary(libPos > .82); } };
-  $('handle').addEventListener('pointerup', release);
-  $('handle').addEventListener('pointercancel', release);
   let lastTap = 0;
   $('art').addEventListener('pointerup', () => {
     if (swiped) return;
@@ -1039,6 +1068,11 @@ document.addEventListener('click', async e => {
   $('next').onclick = () => { direction = 1; command('next', 'POST'); };
   setPlaying(false);
   showLast();
+  $('last').onclick = () => {
+    if (!peek) return;
+    show('playing');
+    $('playing').animate([{ opacity: 0, scale: '.94' }, { opacity: 1, scale: '1' }], { duration: 350, easing: 'ease-out' });
+  };
   $('island').onclick = $('dismiss').onclick = () => { dismissed = true; renderAlert(); };
   tick(); setInterval(tick, 1000);
   drift(); setInterval(drift, 60000);

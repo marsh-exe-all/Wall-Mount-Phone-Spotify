@@ -1,5 +1,11 @@
 # Wall Mount Phone Spotify: update notes
 
+## Version 5.1 (26 December 2026)
+- While music plays, swipe down on the player or visualizer for playlists and search.
+- Swipe up on either to see the clock, with a **Currently playing** card. Tap it to return to the player.
+- Removed the swipe bars. Close the music screen by swiping up from the bottom or top area.
+- No beeps or bells while music is playing, including on the clock.
+
 ## Version 5.0 (26 December 2026)
 
 ### New
