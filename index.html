@@ -106,16 +106,25 @@
   .words div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .words .sub{font-size:3.4vmin}
   .empty{padding:3vmin;color:#b9b4cc}
-  #lib{padding-bottom:5vmin}
-  #corner{position:absolute;right:4vmin;bottom:12vmin;width:17vmin;height:17vmin;border-radius:50%;background:#2c2455;border:1px solid rgba(255,255,255,.2);display:grid;place-items:center;touch-action:none}
-  #corner svg{width:9vmin;height:9vmin}
-  #songs{padding-bottom:26vmin}
-  #devices{position:absolute;right:6vmin;top:19vmin;width:80vmin;max-height:65vh;background:#1d1640;border:1px solid rgba(255,255,255,.25)}
+  #lib{padding-bottom:9vmin}
+  #lib #back{position:absolute;right:2vmin;bottom:0;width:17vmin;height:9vmin;padding:0;background:none;color:rgba(255,255,255,.3);display:grid;place-items:center}
+  #back svg{width:6vmin;height:6vmin}
 
-  #last{flex-direction:row;align-items:center;justify-content:flex-start;gap:3vmin}
-  #lastArt{width:15vmin;height:15vmin;border-radius:3vmin;flex:none;object-fit:cover}
-  .lastWords{min-width:0;display:flex;flex-direction:column;gap:1vmin}
-  #last.now .label{color:#5dcaa5}
+  /* queue panel and hold to queue */
+  .head{display:flex;justify-content:space-between;gap:3vmin}
+  #panel #queueButton{flex:none;width:10vmin;height:10vmin;padding:0;border:0;background:none;color:rgba(255,255,255,.55)}
+  #queueButton svg{width:7vmin;height:7vmin}
+  #drawer{position:fixed;z-index:3;top:0;bottom:0;right:0;width:45%;display:flex;flex-direction:column;gap:3vmin;background:#171131;border-left:1px solid rgba(255,255,255,.14);padding:4vmin;font-size:4.5vmin;transform:translateX(101%);visibility:hidden;transition:transform .5s cubic-bezier(.2,.9,.25,1),visibility .5s}
+  #drawer.on{transform:none;visibility:visible}
+  #drawer button{border:0;background:none;color:rgba(255,255,255,.4);width:11vmin;height:11vmin;padding:0;display:grid;place-items:center;position:relative}
+  #drawer button svg{width:6vmin;height:6vmin}
+  #drawer button[aria-pressed=true]{color:#5dcaa5}
+  #drawer button[aria-pressed=true]::after{content:"";position:absolute;bottom:0;width:1.2vmin;height:1.2vmin;border-radius:50%;background:#5dcaa5}
+  #queueList{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+  .item{display:flex;align-items:center;gap:3vmin;padding:1.5vmin 0}
+  #songs .row{position:relative;overflow:hidden;-webkit-touch-callout:none}
+  #songs .row>*{position:relative}
+  #songs .row>.fill{position:absolute;inset:0;background:rgba(93,202,165,.35);transform-origin:left;pointer-events:none}
 
   /* setup and messages */
   #setup{flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
@@ -137,7 +146,7 @@
 <div class="view" id="playing" hidden>
   <img id="art" alt="">
   <div id="panel" class="glass">
-    <div><div id="title"></div><div id="artist"></div></div>
+    <div class="head"><div style="min-width:0"><div id="title"></div><div id="artist"></div></div><button id="queueButton" aria-label="Show queue" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h8M4 18h8M15 12l6 3.5-6 3.5z"/></svg></button></div>
     <div>
       <div id="track"><div id="fill"></div></div>
       <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
@@ -171,7 +180,7 @@
     <button id="deviceButton">Devices</button>
   </div>
   <div class="cols"><div class="list" id="playlists"></div><div class="list" id="songs"></div></div>
-  <div id="corner" role="button" aria-label="Swipe up to return to the player"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12 6-6 6 6M6 18l6-6 6 6"/></svg></div>
+  <button id="back" aria-label="Go back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg></button>
   <div class="list" id="devices" hidden></div>
 </div>
 
@@ -179,6 +188,14 @@
   <div class="glass"><div class="label">Top song, last 4 weeks</div><img id="topArt" alt=""><div class="value" id="topSong">Loading</div><div class="sub" id="topSongBy"></div></div>
   <div class="glass"><div class="label">Favourite artist</div><img id="artistArt" class="round" alt=""><div class="value" id="topArtist">Loading</div><div class="sub" id="moreArtists"></div></div>
   <div class="glass"><div class="label">Recently played</div><div id="recent"></div></div>
+</div>
+
+<div id="drawer">
+  <div style="display:flex;align-items:center;gap:1vmin"><span style="flex:1">Up next</span>
+    <button id="shuffle" aria-label="Shuffle" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c6 0 6 12 12 12h3M3 18h3c6 0 6-12 12-12h3M18 3l3 3-3 3M18 15l3 3-3 3"/></svg></button>
+    <button id="repeat" aria-label="Repeat off" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"/></svg></button>
+    <button id="closeQueue" aria-label="Close queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="queueList"></div>
 </div>
 
 <div id="note" hidden></div>
@@ -211,6 +228,7 @@ function show(name) {
   if (name !== 'clock') statsOpen = false;
   if (name !== 'clock') peek = false;
   if (name === 'setup' && libOpen) closeLibrary(false);
+  if (name !== 'playing' || vizOpen) openQueue(false);
   showLast();
   $('setup').hidden = name !== 'setup';
   $('clock').hidden = name !== 'clock' || statsOpen;
@@ -302,6 +320,7 @@ function render(data) {
     const first = !trackKey;
     trackKey = key;
     changeSong(url, item.name, artist, first);
+    if ($('drawer').classList.contains('on')) setTimeout(loadQueue, 800);
     if (!first && vizOpen) songNote(images[images.length - 1]?.url, item.name + ' · ' + artist);
   }
   Object.assign(state, { progress: data.progress_ms || 0, duration: item.duration_ms || 0, at: Date.now() });
@@ -499,7 +518,7 @@ function drawViz(now, dt, t) {
 // swipe right to left on the player for the visualizer, left to right to return
 let touch = null, swiped = false;
 document.addEventListener('dragstart', e => e.preventDefault()); // dragging a picture would cancel the swipe
-document.addEventListener('pointerdown', e => { touch = { x: e.clientX, y: e.clientY, corner: !!e.target.closest('#corner') }; swiped = false; });
+document.addEventListener('pointerdown', e => { touch = e.target.closest('#drawer') ? null : { x: e.clientX, y: e.clientY }; swiped = false; });
 const vertical = (dx, dy) => Math.abs(dy) > Math.abs(dx) * 1.2;
 document.addEventListener('pointercancel', () => {
   touch = null;
@@ -510,24 +529,17 @@ document.addEventListener('pointermove', e => {
   if (!touch) return;
   const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
   if (Math.abs(dy) < 10 || !vertical(dx, dy)) return;
-  if (libOpen) {
-    if (touch.corner && dy < 0) placeLibrary(Math.max(0, 1 + dy / innerHeight));
-  } else if (dy > 0 && !statsOpen && (page === 'clock' || page === 'playing')) {
+  if (libOpen) return;
+  if (dy > 0 && !statsOpen && (page === 'clock' || page === 'playing')) {
     placeLibrary(Math.min(1, dy / innerHeight));
   }
 });
 document.addEventListener('pointerup', e => {
   if (!touch) return;
-  const dx = e.clientX - touch.x, dy = e.clientY - touch.y, { corner } = touch;
+  const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
   touch = null;
   const up = vertical(dx, dy) && dy < -50;
-  if (libOpen) {
-    if (!corner) return;
-    swiped = true;
-    if (dy < -innerHeight * .18) leaveLibrary();
-    else settleLibrary(true);
-    return;
-  }
+  if (libOpen) return;
   if (Math.abs(dx) > 10 || Math.abs(dy) > 10) swiped = true;
   if (!statsOpen && !$('lib').hidden) return settleLibrary(vertical(dx, dy) && dy > innerHeight * .22);
   if (page === 'clock') {
@@ -831,7 +843,7 @@ function openStats(open) {
   if (open) loadStats();
 }
 
-/* music screen: pull down to open, swipe up from the corner icon to leave */
+/* music screen: pull down to open, tap the faint arrow to leave */
 let libPos = 0, devices = [], deviceId = '', searchTimer, request = 0, selected = '';
 
 // back to the player if there is one, otherwise the clock
@@ -955,7 +967,11 @@ function select(button) {
 }
 
 function songRows(tracks, onPick, start = 0) {
-  return tracks.map((t, i) => row(t.name, t.artists?.map(a => a.name).join(', ') || '', smallest(t.album?.images), () => onPick(start + i)));
+  return tracks.map((t, i) => {
+    const button = row(t.name, t.artists?.map(a => a.name).join(', ') || '', smallest(t.album?.images), () => onPick(start + i));
+    holdToQueue(button, t);
+    return button;
+  });
 }
 
 // shows one page of songs after another in the list
@@ -1073,6 +1089,116 @@ async function play(body) {
   }
 }
 
+/* hold to queue */
+function holdToQueue(button, t) {
+  const tap = button.onclick;
+  let timer, fill, from, held = false;
+  const cancel = () => { clearTimeout(timer); fill?.remove(); fill = null; };
+  button.addEventListener('pointerdown', e => {
+    cancel();
+    held = false;
+    from = [e.clientX, e.clientY];
+    fill = element('span', 'fill');
+    button.prepend(fill);
+    fill.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 1000, fill: 'forwards' });
+    timer = setTimeout(() => {
+      held = true;
+      const done = fill;
+      fill = null;
+      done.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: 'forwards' }).onfinish = () => done.remove();
+      addToQueue(t);
+    }, 1000);
+  });
+  button.addEventListener('pointermove', e => { if (fill && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 10) cancel(); });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, cancel);
+  button.addEventListener('contextmenu', e => e.preventDefault());
+  button.onclick = () => { if (!held) tap(); held = false; }; // letting go after a hold must not play it
+}
+
+const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="#5dcaa5" stroke-width="3"><path d="m4 12 5 5L20 6"/></svg>';
+
+async function addToQueue(t) {
+  try {
+    await call('player/queue?uri=' + encodeURIComponent(t.uri) + (deviceId ? '&device_id=' + encodeURIComponent(deviceId) : ''), 'POST');
+    note(svg(TICK), 'Added to queue: ' + t.name);
+  } catch (e) {
+    toast(e.status === 404 ? 'Start playing something first, then add to the queue' : e.message);
+  }
+}
+
+/* queue panel, with shuffle and repeat */
+const REPEAT = ['off', 'context', 'track'];
+let repeatMode = 0;
+
+function openQueue(open) {
+  const drawer = $('drawer');
+  if (open === drawer.classList.contains('on')) return;
+  drawer.classList.toggle('on', open);
+  $('queueButton').setAttribute('aria-expanded', open);
+  if (!open) return;
+  message('queueList', 'Loading');
+  loadQueue(true);
+  loadModes();
+}
+
+async function loadQueue(animate) {
+  try {
+    const list = (await call('player/queue')).queue.filter(Boolean);
+    if (!list.length) return message('queueList', 'Nothing queued');
+    $('queueList').replaceChildren(...list.map(t => {
+      const item = element('div', 'item'), words = element('div', 'words'), cover = element('img', 'cover');
+      const url = smallest(t.album?.images || t.images);
+      if (url) cover.src = url;
+      cover.alt = '';
+      words.append(element('div', '', t.name), element('div', 'sub', t.artists?.map(a => a.name).join(', ') || t.show?.name || ''));
+      item.append(cover, words);
+      return item;
+    }));
+    if (animate === true) [...$('queueList').children].forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(12vmin)' }, { opacity: 1, transform: 'none' }],
+      { duration: 380, delay: 150 + Math.min(i, 8) * 70, fill: 'backwards', easing: 'ease-out' }));
+  } catch (e) {
+    message('queueList', e.message);
+  }
+}
+
+function showModes(shuffle, repeat) {
+  $('shuffle').setAttribute('aria-pressed', shuffle);
+  repeatMode = repeat;
+  $('repeat').setAttribute('aria-pressed', repeat > 0);
+  $('repeat').setAttribute('aria-label', ['Repeat off', 'Repeat all', 'Repeat one'][repeat]);
+  // a small "1" marks repeat one
+  $('repeat').querySelector('text')?.remove();
+  if (repeat === 2) {
+    const one = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    Object.entries({ x: 12, y: 15, 'text-anchor': 'middle', 'font-size': 9, fill: 'currentColor', stroke: 'none' }).forEach(([k, v]) => one.setAttribute(k, v));
+    one.textContent = '1';
+    $('repeat').querySelector('svg').append(one);
+  }
+}
+
+const shuffling = () => $('shuffle').getAttribute('aria-pressed') === 'true';
+
+async function loadModes() {
+  try {
+    const data = await call('player');
+    if (data) showModes(data.shuffle_state, Math.max(0, REPEAT.indexOf(data.repeat_state)));
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function setMode(path, shuffle, repeat) {
+  const before = [shuffling(), repeatMode];
+  showModes(shuffle, repeat);
+  try {
+    await call(path, 'PUT');
+    setTimeout(loadQueue, 800);
+  } catch (e) {
+    showModes(...before);
+    toast(e.message);
+  }
+}
+
 // shift everything slightly to reduce OLED burn-in
 function drift() {
   const r = () => Math.round(Math.random() * 16 - 8) + 'px';
@@ -1087,7 +1213,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ke
 document.addEventListener('click', async e => {
   keepAwake();
   unlockAudio();
-  if (swiped || e.target.closest('button, input, #setup, #art, #lib') || document.fullscreenElement) return;
+  if (swiped || e.target.closest('button, input, #setup, #art, #lib, #drawer') || document.fullscreenElement) return;
   try {
     await document.documentElement.requestFullscreen();
     await screen.orientation.lock('landscape');
@@ -1100,6 +1226,15 @@ document.addEventListener('click', async e => {
   $('connect').onclick = connect;
   $('toggle').onclick = toggle;
   $('deviceButton').onclick = showDevices;
+  $('back').onclick = leaveLibrary;
+  $('queueButton').onclick = () => openQueue(!$('drawer').classList.contains('on'));
+  $('closeQueue').onclick = () => openQueue(false);
+  $('shuffle').onclick = () => setMode('player/shuffle?state=' + !shuffling(), !shuffling(), repeatMode);
+  $('repeat').onclick = () => {
+    const next = (repeatMode + 1) % 3;
+    setMode('player/repeat?state=' + REPEAT[next], shuffling(), next);
+  };
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#drawer, #queueButton')) openQueue(false); });
   $('lib').addEventListener('pointerdown', stayOpen);
   for (const box of ['songs', 'playlists']) {
     $(box).addEventListener('scroll', () => { stayOpen(); loadMore(box); });

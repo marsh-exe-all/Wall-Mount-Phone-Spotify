@@ -1,5 +1,11 @@
 # Wall Mount Phone Spotify: update notes
 
+## Version 5.3 (27 December 2026)
+- **Queue panel:** tap the queue icon on the player to see what's coming next.
+- **Shuffle and repeat** are at the top of the queue panel.
+- **Hold to queue:** hold a song on the music screen for 1 second.
+- The corner swipe is replaced by a faint arrow. Tap it to leave the music screen.
+
 ## Version 5.2 (26 December 2026)
 - Playlists and Liked Songs now load the next 50 songs as you scroll.
 - New corner icon on the music screen: swipe up from it to return to the player. It replaces the earlier upward swipe.
